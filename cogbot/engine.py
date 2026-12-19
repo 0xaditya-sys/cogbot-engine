@@ -1,6 +1,8 @@
 """Hermes integration plus a dependency-free Chat Completions runner."""
 import json
+import re
 from .index import context
+from .focus import ground
 from .providers import PROVIDERS, claude_step, request, route
 
 
@@ -16,7 +18,9 @@ def instructions(mode):
         + {"plan": "Read only. Give a concrete implementation plan and regression tests.",
            "review": "Read only. Review defensive controls, dependency hygiene, data handling "
                      "and secure defaults. Prioritize remediation and regression coverage.",
-           "code": "Prefer cog_patch for coordinated edits and cog_edit for small replacements. Use existing style. Add a regression "
+           "code": "Actually call cog_edit for a requested change. For small edits replace a short unique substring. "
+                   "Use cog_patch only for coordinated changes. Source excerpts in user messages already count as reads. "
+                   "If a tool errors, correct the arguments and retry. Use existing style. Add a regression "
                    "test when useful. Verify proposals and call cog_test if available. "
                    "Edits are proposals until the user confirms. Never claim they are saved."}[mode]
     )
@@ -39,9 +43,21 @@ def register(tools):
     create_custom_toolset("cogbot", "Cogbot project tools", tools=list(tools.schemas))
 
 
+def limit_tools(tools, opts, task):
+    if (getattr(opts, "access", None) == "files" or getattr(opts, "repairing", False)
+            or re.search(r"\b(?:do not|don't|never) (?:run|execute) (?:any )?(?:shell )?commands\b", task, re.I)):
+        tools.restrict()
+
+
 def hermes(tools, opts, task):
     from .native import run
-    return run(tools, opts, task)
+    limit_tools(tools, opts, task)
+    try:
+        return run(tools, opts, task)
+    except ValueError as exc:
+        if "below the minimum" in str(exc) and opts.provider in ("ollama", "local"):
+            raise ValueError(f"{exc}\nFor a smaller context, explicitly start cogbot --lite.") from None
+        raise
 
 
 def chat_step(endpoint, key, model, system, messages, schemas, emit=None, meter=None):
@@ -64,8 +80,9 @@ def chat_step(endpoint, key, model, system, messages, schemas, emit=None, meter=
 
 
 def portable(tools, opts, task):
+    limit_tools(tools, opts, task)
     endpoint, key = route(opts.provider, opts.port, getattr(opts, "keys", None))
-    messages = [*getattr(opts, "history", []), {"role": "user", "content": task}]
+    messages = [*getattr(opts, "history", []), {"role": "user", "content": ground(tools.work, task)}]
     claude = opts.provider == "anthropic"
     step = claude_step if claude else chat_step
     for _ in range(opts.steps):

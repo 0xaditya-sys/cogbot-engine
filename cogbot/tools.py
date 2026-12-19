@@ -3,6 +3,7 @@ import json
 import subprocess
 import sys
 from . import lsp, ui
+from .focus import check_python
 from .patches import stage
 from .runner import PROMPT_LOCK, run_test
 from .workspace import safe_display
@@ -40,13 +41,23 @@ class Tools:
                                               action="string", path="string", line="integer", column="integer")
         self.test = test
         self.test_results = []
+        self.files_only = False
+
+    def restrict(self):
+        """Remove command and external-server tools for a files-only turn."""
+        self.files_only = True
+        for key in ("cog_test", "cog_lsp"):
+            self.schemas.pop(key, None)
+        self.test = self.server = None
 
     def call(self, name, args):
         with self.work.lock:
             try:
                 fields = self.schemas[name]["parameters"]["properties"]
+                if isinstance(args, dict) and name == "cog_edit" and set(args) == {"file_path", "old_string", "new_string"}:
+                    args = dict(path=args["file_path"], old=args["old_string"], new=args["new_string"])
                 if not isinstance(args, dict) or args.keys() != fields.keys():
-                    raise ValueError("Wrong arguments.")
+                    raise ValueError(f"Expected exactly {', '.join(fields)} for {name}.")
                 for k, v in args.items():
                     if fields[k]["type"] == "integer":
                         if type(v) is not int or v < 0:
@@ -54,7 +65,19 @@ class Tools:
                     elif not isinstance(v, str):
                         raise ValueError("Expected a string.")
                 ui.activity(name, args.get("path") or args.get("query", ""))
-                output = self.execute(name, **args)
+                if name in ("cog_edit", "cog_patch"):
+                    before = self.work.edits.copy()
+                    try:
+                        output = self.execute(name, **args)
+                        for path, new in self.work.edits.items():
+                            old = before.get(path, self.work.base.get(path))
+                            if old != new:
+                                check_python(path, old, new)
+                    except BaseException:
+                        self.work.edits = before
+                        raise
+                else:
+                    output = self.execute(name, **args)
                 return json.dumps({"result": output[:16000], "truncated": len(output) > 16000})
             except (ValueError, KeyError, OSError, subprocess.SubprocessError, EOFError) as exc:
                 return json.dumps({"error": str(exc)[:500]})

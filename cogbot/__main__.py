@@ -32,6 +32,7 @@ def main(argv=None):
     parser.add_argument("--sandbox", choices=["docker", "host"], default="docker")
     parser.add_argument("--image", default=IMAGE, help="Installed Linux Docker image with sh and tar.")
     parser.add_argument("--plain", action="store_true", help="Use simple line-based input and output.")
+    parser.add_argument("--access", choices=("files", "ask"), help="Limit model tools to files or allow approved actions.")
     parser.add_argument("--steps", type=int, default=18)
     runtime = parser.add_mutually_exclusive_group()
     runtime.add_argument("--runtime", choices=["hermes", "portable"], default="hermes")

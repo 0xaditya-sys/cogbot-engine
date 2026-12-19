@@ -164,8 +164,22 @@ class Workspace:
         elif whole and old == current:
             updated = new
         else:
-            if not old or current.count(old) != 1:
-                raise ValueError("old must match exactly once. Read the file for more context.")
+            if "\r\n" in current and "\n" not in current.replace("\r\n", ""):
+                old = old.replace("\r\n", "\n").replace("\n", "\r\n")
+                new = new.replace("\r\n", "\n").replace("\n", "\r\n")
+            if not old:
+                raise ValueError("An existing file needs a non-empty exact match.")
+            first = current.find(old)
+            second = current.find(old, first + 1)
+            if first < 0 or second >= 0:
+                if second >= 0:
+                    rows = [current.count("\n", 0, offset)+1 for offset in (first, second)]
+                    raise ValueError(f"Ambiguous edit near lines {rows}. Include more surrounding code.")
+                needle = next((s.strip()[:160] for s in old.splitlines() if s.strip()), "")
+                candidates = [s[:240] for s in current.splitlines()[:3000] if s.strip()]
+                near = difflib.get_close_matches(needle, candidates, n=1, cutoff=0.55) if needle else []
+                raise ValueError(f"No exact match in {path}. Copy the original spacing. "
+                                 + (f"Closest line {near[0]!r}" if near else "Use cog_read."))
             updated = current.replace(old, new, 1)
         if SECRET.search(updated) or len(updated.encode()) > MAX_FILE or "\0" in updated:
             raise ValueError("Refused possible credential, oversized or binary edit.")

@@ -32,6 +32,6 @@ jobs:
           python -m pip install uv==0.13.5
           python -I cogbot/install.py
       - name: Evaluate independent copies
-        run: python -I cogbot/bench/run.py ${{ matrix.task }}
+        run: python -I cogbot/bench/run.py ${{ matrix.task }} cogbot
       - if: always()
         run: docker logs model 2>&1 | tail -35
