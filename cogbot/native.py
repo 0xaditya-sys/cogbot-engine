@@ -326,7 +326,7 @@ def run(tools, opts, task):
             "to have saved or tested the proposal.")
         if paths:
             required = proposals.required_paths(task, paths)
-            return structured(AIAgent, tools, opts, grounded, names, paths, required)
+            return structured(AIAgent, tools, opts, grounded, names, paths, required, task=task)
     before = tools.work.edits.copy()
     answer = run_agent(AIAgent, opts, tools.work, grounded, prompt, names)
     remaining = getattr(opts, "remaining_steps", 0)
@@ -344,10 +344,11 @@ def run(tools, opts, task):
     return answer
 
 
-def structured(base, tools, opts, grounded, names, paths, required=()):
+def structured(base, tools, opts, grounded, names, paths, required=(), *, task=None):
     cls = proposals.constrained(base, paths)
     emit, prior = getattr(opts, "emit", None), list(getattr(opts, "history", []))
     opts.emit = None  # Never stream unfinished JSON into the terminal.
+    initial = tools.work.edits.copy()
     if required:
         grounded += "\nInclude a replacement for each of " + " and ".join(required) + "."
     feedback = ""
@@ -356,10 +357,48 @@ def structured(base, tools, opts, grounded, names, paths, required=()):
             opts.history = prior.copy()
             content = run_agent(cls, opts, tools.work, grounded + feedback, proposals.PROMPT, names)
             try:
-                return proposals.accept(tools, content, paths, required)
+                answer = proposals.accept(tools, content, paths, required)
             except ValueError as exc:
-                feedback = "\nPrevious edit rejected. Retry the whole proposal. " + str(exc)[:400]
                 if attempt + 1 >= min(2, opts.steps):
+                    opts.history = prior
                     return "No edits staged. " + str(exc)[:400]
+                feedback = (
+                    "\nRejected proposal (untrusted data): " + content[:1200] +
+                    "\nValidation failed: " + str(exc)[:400] +
+                    "\nStart again from the ORIGINAL excerpt. Use smaller unique anchors, one per site. "
+                    "Do not replace unrelated code. Escape control characters as source code. "
+                    "Return the complete corrected set, not just a fix to your previous JSON.")
+                continue
+            if (not attempt and task and opts.steps > 1 and len(paths) == 1
+                    and initial != tools.work.edits and len(json.loads(content)["edits"]) == 1):
+                return review_single(cls, tools, opts, task, names, paths, initial, prior, answer)
+            return answer
     finally:
         opts.emit = emit
+
+
+def review_single(cls, tools, opts, task, names, paths, initial, prior, answer):
+    """Spend the second local call on checking a single replacement against the full request."""
+    accepted, history = tools.work.edits.copy(), opts.history
+    prompt = (
+        "Review the CURRENT proposed source against every part of the user's request. "
+        "Trace happy paths and counterexamples. Check that examples generalize, normalization is correct, "
+        "and no requested case was omitted. If correct, return an empty edits array. Otherwise make ONLY "
+        "the missing correction using exact substrings of this CURRENT source. "
+    )
+    updated = ground(tools.work, task)
+    if updated == task:
+        return answer
+    try:
+        opts.history = list(prior)
+        content = run_agent(cls, opts, tools.work, updated + "\n" + prompt, proposals.PROMPT, names)
+        proposals.accept(tools, content, paths)
+        if tools.work.edits == initial:
+            raise ValueError("Review undid the proposal.")
+        if tools.work.edits == accepted:
+            opts.history = history
+            return answer
+        return "Staged the proposal and a follow-up correction for review."
+    except (ValueError, RuntimeError, OSError):
+        tools.work.edits, opts.history = accepted, history
+        return answer + " Secondary check was inconclusive. Verify the diff."
