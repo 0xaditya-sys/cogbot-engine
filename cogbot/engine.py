@@ -2,29 +2,7 @@
 import json
 import os
 from pathlib import Path
-import urllib.error
-import urllib.request
-
-PROVIDERS = {
-    "ollama": ("http://127.0.0.1:11434/v1", None),
-    "local": ("http://127.0.0.1:1234/v1", None),
-    "openai": ("https://api.openai.com/v1", "OPENAI_API_KEY"),
-    "anthropic": ("https://api.anthropic.com", "ANTHROPIC_API_KEY"),
-    "deepseek": ("https://api.deepseek.com", "DEEPSEEK_API_KEY"),
-    "gemini": ("https://generativelanguage.googleapis.com/v1beta/openai", "GEMINI_API_KEY"),
-    "openrouter": ("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY"),
-}
-
-
-def route(provider, port=None):
-    endpoint, env = PROVIDERS[provider]
-    if port is not None:
-        if env or not 1 <= port <= 65535:
-            raise ValueError("Use --port only for local models, between 1 and 65535.")
-        endpoint = f"http://127.0.0.1:{port}/v1"
-    if env and not os.environ.get(env, "").strip():
-        raise ValueError(f"Set {env} in your shell for this provider.")
-    return endpoint, os.environ[env] if env else "local-only"
+from .providers import PROVIDERS, claude_step, request, route
 
 
 def instructions(mode):
@@ -54,6 +32,9 @@ def register(tools):
             return tools.call(name, args)
         return invoke
 
+    # One foreground CLI session per process. Retire edit/test tools on mode changes.
+    for name in registry.get_tool_names_for_toolset("cogbot"):
+        registry.deregister(name)
     for name, schema in tools.schemas.items():
         registry.register(name=name, toolset="cogbot", schema=schema, handler=handler(name))
     create_custom_toolset("cogbot", "Cogbot project tools", tools=list(tools.schemas))
@@ -64,7 +45,7 @@ def hermes(tools, opts, task):
     home = Path.home() / ".cogbot" / "hermes"
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.environ["HERMES_HOME"] = str(home)
-    endpoint, key = route(opts.provider, opts.port)
+    endpoint, key = route(opts.provider, opts.port, getattr(opts, "keys", None))
     try:
         from run_agent import AIAgent
         register(tools)
@@ -79,58 +60,55 @@ def hermes(tools, opts, task):
         ephemeral_system_prompt=instructions(opts.mode), cwd=str(home))
     if agent.valid_tool_names != set(tools.schemas):
         raise RuntimeError("Unexpected Hermes tools. Stopping before sending project data.")
-    result = agent.run_conversation(user_message=task)
+    result = agent.run_conversation(user_message=task, conversation_history=getattr(opts, "history", []))
     if result.get("failed") or result.get("completed") is False or not result.get("final_response"):
         raise RuntimeError("Hermes did not complete this task. Check the provider, model and step limit.")
     return result["final_response"]
 
 
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
-        raise RuntimeError("Refused provider redirect.")
-
-
-def request(base, key, body):
-    req = urllib.request.Request(base + "/chat/completions", json.dumps(body).encode(),
-                                 {"Content-Type": "application/json", "Authorization": "Bearer " + key})
-    handlers = [NoRedirect()]
-    if base.startswith("http://127.0.0.1:"):
-        handlers.append(urllib.request.ProxyHandler({}))
+def chat_step(endpoint, key, model, system, messages, schemas):
+    reply = request(endpoint, key, {
+        "model": model,
+        "messages": [{"role": "system", "content": system}, *messages],
+        "tools": [{"type": "function", "function": s} for s in schemas],
+    })
+    if not isinstance(reply, dict) or reply.get("role") != "assistant":
+        raise ValueError("Expected an assistant response.")
+    calls = []
     try:
-        with urllib.request.build_opener(*handlers).open(req, timeout=120) as response:
-            return json.loads(response.read(4_000_000))["choices"][0]["message"]
-    except urllib.error.HTTPError as exc:
-        raise RuntimeError(f"Provider HTTP {exc.code}. Check API access, model ID and tool support.") from None
-    except (KeyError, IndexError, TypeError, ValueError) as exc:
-        raise RuntimeError("Malformed model response. Choose a tool-capable chat model.") from exc
+        for call in reply.get("tool_calls") or []:
+            fn = call["function"]
+            args = fn["arguments"]
+            calls.append((fn["name"], call["id"], json.loads(args) if isinstance(args, str) else args))
+    except (TypeError, KeyError, ValueError):
+        raise ValueError("Malformed tool call.") from None
+    return reply, reply.get("content"), calls
 
 
 def portable(tools, opts, task):
-    if opts.provider == "anthropic":
-        raise ValueError("Use Hermes for direct Anthropic, or select Claude through OpenRouter.")
-    endpoint, key = route(opts.provider, opts.port)
-    messages = [{"role": "system", "content": instructions(opts.mode)}, {"role": "user", "content": task}]
-    functions = [{"type": "function", "function": item} for item in tools.schemas.values()]
+    endpoint, key = route(opts.provider, opts.port, getattr(opts, "keys", None))
+    messages = [*getattr(opts, "history", []), {"role": "user", "content": task}]
+    claude = opts.provider == "anthropic"
+    step = claude_step if claude else chat_step
     for _ in range(opts.steps):
-        reply = request(endpoint, key, {"model": opts.model, "messages": messages, "tools": functions})
-        if not isinstance(reply, dict) or reply.get("role") != "assistant":
-            raise ValueError("Expected an assistant response.")
-        calls = reply.get("tool_calls")
+        reply, text, calls = step(endpoint, key, opts.model, instructions(opts.mode),
+                                  messages, list(tools.schemas.values()))
         if not calls:
-            if not isinstance(reply.get("content"), str) or not reply["content"].strip():
+            if not isinstance(text, str) or not text.strip():
                 raise ValueError("Model returned no answer.")
-            return reply["content"]
-        if not isinstance(calls, list) or len(calls) > 12:
+            return text
+        if len(calls) > 12:
             raise ValueError("Invalid tool batch.")
         messages.append(reply)
-        for call in calls:
-            try:
-                function = call["function"]
-                name, tool_id = function["name"], call["id"]
-                if not isinstance(name, str) or not isinstance(tool_id, str):
-                    raise TypeError
-                args = json.loads(function["arguments"])
-            except (TypeError, KeyError, ValueError) as exc:
-                raise ValueError("Malformed tool call.") from exc
-            messages.append({"role": "tool", "tool_call_id": tool_id, "content": tools.call(name, args)})
+        results = []
+        for name, tool_id, args in calls:
+            if not isinstance(name, str) or not isinstance(tool_id, str) or not isinstance(args, dict):
+                raise ValueError("Malformed tool call.")
+            content = tools.call(name, args)
+            if claude:
+                results.append({"type": "tool_result", "tool_use_id": tool_id, "content": content})
+            else:
+                messages.append({"role": "tool", "tool_call_id": tool_id, "content": content})
+        if claude:
+            messages.append({"role": "user", "content": results})
     raise RuntimeError("Step limit reached. No changes applied.")

@@ -17,7 +17,7 @@ def schema(name, description, **fields):
 
 def schemas(mode, test):
     result = [
-        schema("cog_files", "List tracked text paths containing a substring. Use empty string for all. Offset starts at 0.", contains="string", offset="integer"),
+        schema("cog_files", "List project text paths containing a substring. Use empty string for all. Offset starts at 0.", contains="string", offset="integer"),
         schema("cog_read", "Read up to 160 numbered lines of a file, starting at line 1 or later.", path="string", start="integer"),
         schema("cog_search", "Literal case-sensitive search across readable files.", text="string"),
         schema("cog_checks", "Show local credential and GitHub Actions hygiene warnings without secret values."),

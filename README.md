@@ -1,17 +1,23 @@
 # Cogbot Engine
 
-A personal coding and defensive security agent built on Hermes. Run it locally with open-weight models or connect a hosted model API. Inspect a project, plan a change, review defensive controls, and approve a diff before writing files.
+A personal coding assistant for your terminal, built on Hermes. Run **`cogbot`** inside a project, choose a local or hosted model with **`/settings`**, then plan, edit and review changes in one conversation.
 
-**[Cogbot quickstart, model setup and safety notes](cogbot/README.md)** · [Engine source](cogbot) · [Tests](cogbot/tests)
+**[PowerShell installation and first session](cogbot/README.md)** · [Source](cogbot) · [Tests](cogbot/tests)
 
-```sh
-git clone --depth 1 https://github.com/0xaditya-sys/cogbot-engine.git
-cd cogbot-engine
-python -m cogbot providers
-python -m cogbot check --repo ../my-project
+### Quick install for PowerShell
+
+With Git and Python 3.11–3.14 installed, run the following once.
+
+```powershell
+git clone --depth 1 --filter=blob:none --sparse https://github.com/0xaditya-sys/cogbot-engine.git
+git -C cogbot-engine sparse-checkout set cogbot
+py -3 -I .\cogbot-engine\cogbot\install.py
+$env:Path = "$HOME\.cogbot\bin;$env:Path"
 ```
 
-The portable runner needs Git and Python 3.11–3.14. Replace `../my-project` with your Git project. The Hermes launcher is documented in the quickstart. This fork is independent of Nous Research. The original project documentation follows below and its installation commands address upstream Hermes.
+Open your project and type `cogbot`. Use `/settings` to enter an API key at a hidden prompt or select a local model. Type `/ping` for a small inference check without sending project data.
+
+The installed CLI uses the portable engine. The full Hermes launchers are documented in the guide. This fork is independent of Nous Research. The original upstream documentation follows below.
 
 ---
 

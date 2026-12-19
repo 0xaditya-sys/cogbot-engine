@@ -1,0 +1,120 @@
+"""Provider-specific HTTP transport. Secrets are headers, never query parameters."""
+import json
+import urllib.request
+import urllib.error
+from http.client import HTTPException
+
+from .credentials import Keys
+
+PROVIDERS = {
+    "ollama": ("http://127.0.0.1:11434/v1", None),
+    "local": ("http://127.0.0.1:1234/v1", None),
+    "openai": ("https://api.openai.com/v1", "OPENAI_API_KEY"),
+    "anthropic": ("https://api.anthropic.com", "ANTHROPIC_API_KEY"),
+    "deepseek": ("https://api.deepseek.com", "DEEPSEEK_API_KEY"),
+    "gemini": ("https://generativelanguage.googleapis.com/v1beta/openai", "GEMINI_API_KEY"),
+    "openrouter": ("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY"),
+}
+
+
+def route(provider, port=None, keys=None):
+    endpoint, env = PROVIDERS[provider]
+    if port is not None:
+        if env or type(port) is not int or not 1 <= port <= 65535:
+            raise ValueError("Use a port from 1 to 65535 only for local models.")
+        endpoint = f"http://127.0.0.1:{port}/v1"
+    key, _ = (keys or Keys()).get(provider, env)
+    if not key:
+        raise ValueError(f"Use /key {provider} or set {env} in your shell.")
+    if not key.isascii() or not key.isprintable() or " " in key:
+        raise ValueError(f"Invalid key format for {provider}.")
+    return endpoint, key
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        raise RuntimeError("Refused provider redirect.")
+
+
+def exchange(base, key, path, body=None, *, claude=False):
+    headers = {"Content-Type": "application/json"}
+    if claude:
+        headers.update({"x-api-key": key, "anthropic-version": "2023-06-01"})
+    else:
+        headers["Authorization"] = "Bearer " + key
+    req = urllib.request.Request(base + path, None if body is None else json.dumps(body).encode(), headers)
+    handlers = [NoRedirect()]
+    if base.startswith("http://127.0.0.1:"):
+        handlers.append(urllib.request.ProxyHandler({}))
+    try:
+        with urllib.request.build_opener(*handlers).open(req, timeout=20 if body is None else 120) as response:
+            data = json.loads(response.read(12_000_000))
+            if not isinstance(data, dict) or data.get("error"):
+                raise RuntimeError("Provider returned an error. Check model and API access.")
+            return data
+    except urllib.error.HTTPError as exc:
+        hint = {
+            401: "Check the API key with /settings.", 403: "Check model and project permissions.",
+            429: "Check usage limits or retry later.", 404: "Check the model ID or local server.",
+            400: "Check tool support and context size. Try /clear.",
+        }.get(exc.code, "Check provider availability and model access.")
+        raise RuntimeError(f"Provider HTTP {exc.code}. {hint}") from None
+    except (OSError, HTTPException):
+        raise RuntimeError(f"Could not connect to {base}. Check the server and network.") from None
+    except ValueError:
+        raise RuntimeError("Invalid JSON response from provider.") from None
+
+
+def model_ids(provider, port, keys):
+    base, key = route(provider, port, keys)
+    claude = provider == "anthropic"
+    result = exchange(base, key, "/v1/models?limit=100" if claude else "/models", claude=claude)
+    items = result.get("data")
+    if not isinstance(items, list):
+        raise RuntimeError("No model list available. Enter a model ID manually.")
+    return sorted({row["id"] for row in items if isinstance(row, dict)
+                   and isinstance(row.get("id"), str) and valid_id(row["id"])})
+
+
+def valid_id(value):
+    return (isinstance(value, str) and 0 < len(value) <= 240 and value.isprintable()
+            and value == value.strip() and not value.startswith(("sk-", "AIza", "ghp_", "github_pat_")))
+
+
+def request(base, key, body):
+    data = exchange(base, key, "/chat/completions", body)
+    try:
+        choice = data["choices"][0]
+        if choice.get("finish_reason") in ("length", "content_filter"):
+            raise RuntimeError("Model stopped before finishing. Reduce the task or /clear.")
+        return choice["message"]
+    except (AttributeError, KeyError, IndexError, TypeError):
+        raise RuntimeError("Malformed response. Choose a tool-capable chat model.") from None
+
+
+def claude_step(base, key, model, system, messages, schemas):
+    body = {"model": model, "max_tokens": 8192, "system": system, "messages": messages}
+    if schemas:
+        body["tools"] = [dict(name=s["name"], description=s["description"],
+                              input_schema=s["parameters"]) for s in schemas]
+    data = exchange(base, key, "/v1/messages", body, claude=True)
+    blocks = data.get("content")
+    if (data.get("stop_reason") in {"max_tokens", "refusal"} or not isinstance(blocks, list)
+            or not all(isinstance(b, dict) for b in blocks)):
+        raise RuntimeError("Incomplete Claude reply. Check model access or shorten the task.")
+    text = "\n".join(b["text"] for b in blocks if b.get("type") == "text" and isinstance(b.get("text"), str))
+    calls = [(b.get("name"), b.get("id"), b.get("input")) for b in blocks if b.get("type") == "tool_use"]
+    return {"role": "assistant", "content": blocks}, text, calls
+
+
+def probe(provider, port, model, keys):
+    """A minimal live inference, isolated from history and workspace tools."""
+    base, key = route(provider, port, keys)
+    messages = [{"role": "user", "content": "Reply with only OK."}]
+    if provider == "anthropic":
+        _, text, _ = claude_step(base, key, model, "Answer briefly.", messages, [])
+    else:
+        reply = request(base, key, {"model": model, "messages": messages})
+        text = reply.get("content") if isinstance(reply, dict) else None
+    if not isinstance(text, str) or not text.strip():
+        raise RuntimeError("No text returned. Check the selected model.")

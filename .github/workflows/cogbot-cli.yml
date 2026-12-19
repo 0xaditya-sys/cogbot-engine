@@ -1,0 +1,48 @@
+name: Cogbot CLI
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'cogbot/**'
+      - '.github/workflows/cogbot-cli.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    if: github.repository == '0xaditya-sys/cogbot-engine'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            cogbot
+      - name: Test offline model protocols, sessions, credentials and workspaces
+        run: python -m unittest discover -s cogbot/tests -v
+      - name: Install per user and open a project from Windows PowerShell
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          .\cogbot\install.ps1
+          if (-not (Get-Command cogbot -ErrorAction Stop)) { throw 'Missing launcher' }
+          $project = Join-Path $env:RUNNER_TEMP 'Example Project'
+          New-Item -ItemType Directory -Force -Path "$project\src" | Out-Null
+          git -C $project init -q
+          Set-Content -Path "$project\example.txt" -Value 'example' -Encoding ascii
+          git -C $project add example.txt
+          Set-Location "$project\src"
+          $result = @('/model local sample-model','/status','/exit') | cogbot | Out-String
+          Write-Host $result
+          if ($LASTEXITCODE -ne 0 -or -not $result.Contains($project) -or -not $result.Contains('local / sample-model')) {
+            throw 'PowerShell session smoke test failed'
+          }
+          $second = @('/status','/exit') | cogbot | Out-String
+          if (-not $second.Contains('local / sample-model')) { throw 'Model setting was not saved' }

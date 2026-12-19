@@ -117,7 +117,7 @@ class Fixture(unittest.TestCase):
         self.assertNotIn("\x1b", safe_display("\x1b[2J"))
 
     def test_routes(self):
-        with patch.dict(os.environ, {"OPENAI_API_KEY": "example"}, clear=True):
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "example"}, clear=True), patch("cogbot.credentials._vault", return_value=None):
             self.assertEqual(engine.route("openai")[1], "example")
             self.assertEqual(engine.route("ollama")[1], "local-only")
             with self.assertRaises(ValueError):
@@ -195,3 +195,7 @@ class Fixture(unittest.TestCase):
         registry.dispatch("cog_edit", {"path": "calc.py", "old": "a-b", "new": "a+b"})
         self.assertIn("a+b", self.work.edits["calc.py"])
         self.assertIn("a-b", self.path.read_text())
+
+        engine.register(Tools(self.work, "plan"))
+        self.assertNotIn("cog_edit", resolve_toolset("cogbot"))
+        self.assertIsNone(registry.get_entry("cog_edit"))

@@ -1,4 +1,4 @@
-"""A bounded snapshot of tracked text files with an in-memory edit overlay."""
+"""A bounded snapshot of project text files with an in-memory edit overlay."""
 import difflib
 import os
 from pathlib import Path, PureWindowsPath
@@ -11,11 +11,11 @@ import threading
 MAX_FILE = 512 * 1024
 MAX_TOTAL = 32 * 1024 * 1024
 PRIVATE = {".git", ".ssh", ".aws", ".gnupg", ".venv", "node_modules",
-           ".cogbot", ".npmrc", ".pypirc", ".netrc", ".git-credentials",
+           ".cogbot", ".hg", ".svn", ".npmrc", ".pypirc", ".netrc", ".git-credentials",
            "id_rsa", "id_ed25519", "credentials.json", "secrets.json"}
 SECRET = re.compile(
     r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----|"
-    r"\b(?:gh[pousr]_[\w]{30,}|github_pat_[\w]{30,}|sk-[\w-]{20,}|AKIA[A-Z0-9]{16})|"
+    r"\b(?:AIza[\w-]{30,}|gh[pousr]_[\w]{30,}|github_pat_[\w]{30,}|sk-[\w-]{20,}|AKIA[A-Z0-9]{16})|"
     r"""(?i:\b(?:api[_-]?key|password|secret|token)\b['"]?\s*[:=]\s*['"][^\s'"]{8,}['"])"""
 )
 
@@ -55,19 +55,40 @@ def findings(name, content):
                 yield f"{name}:{number} consider pinning this action to a commit"
 
 
+def project_files(directory, include_untracked=False):
+    # Discover .git upwards so invoking Cogbot from a package sees its parent project.
+    repo = next((d for d in (directory, *directory.parents) if (d / ".git").exists()), None)
+    if repo is not None:
+        args = ["git", "-c", "core.fsmonitor=false", "-C", str(repo), "ls-files", "-z", "--cached"]
+        if include_untracked:
+            args.extend(["--others", "--exclude-standard"])
+        tracked = subprocess.check_output(args, timeout=30)
+        return repo, sorted(set(os.fsdecode(tracked).split("\0")) - {""}), True
+    if directory in (Path.home().resolve(), Path(directory.anchor)) or not directory.is_dir():
+        raise ValueError("Start Cogbot inside a project folder.")
+    names = []
+    for base, folders, files in os.walk(directory, followlinks=False):
+        folder = Path(base)
+        folders[:] = sorted(f for f in folders if not f.startswith(".")
+                            and f.casefold() not in PRIVATE | {"build", "dist", "venv", "__pycache__", "target"}
+                            and not (folder / f).is_symlink()
+                            and not getattr(folder / f, "is_junction", lambda: False)()
+                            and not (folder / f / ".git").exists())
+        names.extend((folder / f).relative_to(directory).as_posix() for f in files if not f.startswith("."))
+        if len(names) > 20000:
+            raise ValueError("Select a smaller project folder or initialize Git.")
+    return directory, sorted(names), False
+
+
 class Workspace:
-    def __init__(self, root):
+    def __init__(self, root, include_untracked=False):
         self.root = Path(root).resolve(strict=True)
         self.lock = threading.RLock()
         self.base, self.edits, self.alerts = {}, {}, []
         self.skipped = 0
-        cmd = ["git", "-c", "core.fsmonitor=false", "-C", str(self.root)]
-        prefix = subprocess.check_output(cmd + ["rev-parse", "--show-prefix"], timeout=10)
-        if prefix.strip():
-            raise ValueError("Choose the root of a Git working tree.")
-        tracked = subprocess.check_output(cmd + ["ls-files", "-z", "--cached"], timeout=30)
+        self.root, names, self.git = project_files(self.root, include_untracked)
         total = 0
-        for name in sorted(set(os.fsdecode(tracked).split("\0")) - {""}):
+        for name in names:
             try:
                 path = checked_path(self.root, name)
                 meta = path.stat()
