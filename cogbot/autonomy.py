@@ -4,7 +4,7 @@ import difflib
 import json
 import re
 
-from . import contracts, diagnostics, engine, focus, index, proposals, runner, sessions
+from . import contracts, coordinated, diagnostics, engine, focus, index, proposals, runner, sessions
 from .tools import Tools
 
 MAX_STEPS = 6
@@ -114,6 +114,7 @@ def citations(work):
 
 def assess(text, rows, work):
     added = changed_lines(work)
+    targets = coordinated.layer_targets(work, rows)
     entries = array(text)
     result = []
     for i in range(1, len(rows)+1):
@@ -128,6 +129,9 @@ def assess(text, rows, work):
         reason = entry.get("reason")
         if not isinstance(reason, str) or not reason.strip() or (not ok and entry.get("met") is True):
             reason = UNSUPPORTED
+        if ok and i in targets and path != targets[i]:
+            ok = False
+            reason = f"Review this layer separately. Cite its changed code in {targets[i]}."
         result.append(dict(id=i, met=ok, path=path if ok else "", evidence=evidence if ok else "",
                            reason=reason[:360]))
     return result
@@ -247,6 +251,8 @@ def execute(work, opts, state, save, stop):
         impact = index.pending_impact(work)
         report = f"\nStatic findings {issues}\nCaller impact\n{impact}\nTest exit {status}\n{output[-3000:]}"
         report += coverage(work, state)
+        for i, target in coordinated.layer_targets(work, rows).items():
+            report += f"\nRequirement {i} concerns the layer in {target}. Check its own behavior there."
         if status:
             report += "\nTrace the failing call before editing. Compare it with the definition.\n" + runner.failure_context(work, output)
         checkpoint("reviewing")

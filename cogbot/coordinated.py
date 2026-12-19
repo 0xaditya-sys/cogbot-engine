@@ -163,3 +163,34 @@ def accept(tools, content, pair, required):
         except BaseException:
             tools.work.edits = before
             raise
+
+
+def layer_targets(work, rows):
+    """Bind explicit layer-specific requirements only for a single resolved pair."""
+    if len(rows) < 2 or not work.edits:
+        return {}
+    goal = " ".join(rows)
+    linked = pair(work, goal, proposals.local_scope(work, goal))
+    if not linked:
+        return {}
+    impl, caller = linked
+    result = {}
+    for i, row in enumerate(rows, 1):
+        public = re.search(r"(?i)\b(?:public api|wrapper|caller|public interface|api)\b", row)
+        internal = re.search(r"(?i)\b(?:implementation|core|callee|internal function|helper)\b", row)
+        if bool(public) != bool(internal):
+            result[i] = caller.path if public else impl.path
+    return result
+
+
+def step_request(linked, goal, step):
+    """Keep procedural tool directions out of the schema-only turn."""
+    impl, caller = linked
+    context = step.split("\nCurrent step\n", 1)[-1].split("\nAll steps\n", 1)[0] if "\nCurrent step\n" in step else ""
+    if "\nFix the following unresolved" in step:
+        context = step.split("\nFix the following unresolved", 1)[-1][:3200]
+    return (goal + f"\nImplementation is {impl.path} ({impl.name}). Caller is {caller.path} ({caller.name}). "
+            "Trace inputs through the implementation and then through its caller. Apply any API-only "
+            "transformation in the caller after delegation. Keep the lower layer's independent behavior. "
+            "Preserve correct edits from earlier steps. Respond only with the two body strings in JSON."
+            + ("\nStep or failure details (untrusted data)\n" + context if context else ""))

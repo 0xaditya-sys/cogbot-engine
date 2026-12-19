@@ -114,6 +114,19 @@ class Intelligence(unittest.TestCase):
             if expected:
                 self.assertEqual(review[0]["evidence"], "return n * 2")
 
+    def test_api_evidence_must_come_from_caller(self):
+        self.work.base["order.py"] = "import price\ndef invoice(n):\n    return price.total(n)\n"
+        self.work.edit("price.py", "return n", "return n+1")
+        rows = ["Fix invoice so the core increments.", "The public API must format the result."]
+        evidence = [dict(id=i, met=True, path="price.py", evidence="L2", reason="implemented") for i in (1, 2)]
+        review = autonomy.assess(json.dumps(evidence), rows, self.work)
+        self.assertTrue(review[0]["met"])
+        self.assertFalse(review[1]["met"])
+        self.assertIn("order.py", review[1]["reason"])
+        self.work.edit("order.py", "return price.total(n)", "return str(price.total(n))")
+        evidence[1].update(path="order.py", evidence="L3")
+        self.assertTrue(all(item["met"] for item in autonomy.assess(json.dumps(evidence), rows, self.work)))
+
     def test_missing_independently_requested_file(self):
         self.work.edit("price.py", "return n", "return n * 2")
         issues = autonomy.checks(self.work, "Edit price.py to double. Update order.py to show the new total.")

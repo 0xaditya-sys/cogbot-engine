@@ -128,6 +128,8 @@ def describe(state, brief=False):
     for i, text in enumerate(state["requirements"], 1):
         assessment = next((row for row in state["review"] if row["id"] == i), None)
         status = "pending" if not assessment else "supported" if assessment["met"] else "unresolved"
+        if status == "supported" and state["test"] not in (None, 0):
+            status = "cited, tests failed"
         rows.append(f"  {i}  {status}  {text}")
         if assessment:
             rows.append("     " + assessment["reason"])

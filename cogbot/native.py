@@ -318,7 +318,7 @@ def run(tools, opts, task):
             linked = coordinated.pair(tools.work, goal, selected)
             if linked:
                 return structured(focused_agent(AIAgent), tools, opts, task, names, selected,
-                                  task=goal, step=task)
+                                  task=goal, step=coordinated.step_request(linked, goal, task))
     if getattr(opts, "checklist", None):
         prompt += " Use read tools as needed."
     elif tools.files_only or getattr(opts, "repairing", False):
