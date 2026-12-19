@@ -25,7 +25,7 @@ def schemas(mode, test):
     ]
     if mode == "code":
         result.append(schema("cog_patch", "Stage one unified diff across files. Use --- a/path (or --- /dev/null for creation), +++ b/path, exact @@ -start,count +start,count @@ hunks with context. No renames or deletions.", patch="string"))
-        result.append(schema("cog_edit", "Propose replacing one unique exact string, preserving line endings. Use empty old only to create a file. Read back to verify.", path="string", old="string", new="string"))
+        result.append(schema("cog_edit", "Propose replacing one unique exact string, preserving line endings. Use empty old only to create a file. Success means staged for human review.", path="string", old="string", new="string"))
         if test:
             result.append(schema("cog_test", "Request user approval to run their predefined test command against a temporary copy of proposed files."))
     return {s["name"]: s for s in result}
@@ -46,6 +46,7 @@ class Tools:
     def restrict(self):
         """Remove command and external-server tools for a files-only turn."""
         self.files_only = True
+        self.schemas["cog_read"]["description"] = "Read up to 40 lines from a known line number (1-based)."
         for key in ("cog_test", "cog_lsp"):
             self.schemas.pop(key, None)
         self.test = self.server = None
@@ -97,7 +98,8 @@ class Tools:
         if name == "cog_read":
             lines = files[args["path"]].splitlines(keepends=True)
             start = max(1, args["start"])
-            return "".join(f"{i}|{v}" for i, v in enumerate(lines[start-1:start+159], start))
+            count = 40 if self.files_only else 160
+            return "".join(f"{i}|{v}" for i, v in enumerate(lines[start-1:start-1+count], start))
         if name == "cog_search":
             hits = []
             for path, content in files.items():

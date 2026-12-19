@@ -108,7 +108,8 @@ def run(case):
                                         text=True, stdin=subprocess.DEVNULL)
                 print("TRACE", name, result.stderr[-1300:], result.stdout[:900], flush=True)
                 status = result.returncode
-            except subprocess.TimeoutExpired:
+            except subprocess.TimeoutExpired as exc:
+                print("PARTIAL", (exc.stdout or b"")[-500:], (exc.stderr or b"")[-500:])
                 status = "timeout"
             elapsed = round(time.monotonic() - start, 1)
             changed = (repo / target).read_text()

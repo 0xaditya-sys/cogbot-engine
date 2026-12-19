@@ -129,6 +129,19 @@ def connection(opts):
                 api_mode="anthropic_messages" if provider == "anthropic" else "chat_completions")
 
 
+def focused_agent(base):
+    """Keep Hermes project context, memory and tool loop for bounded local file edits."""
+    class FileAgent(base):
+        def _build_system_prompt(self, system_message=None):
+            from agent.system_prompt import build_system_prompt_parts
+            parts = build_system_prompt_parts(self, system_message=system_message)
+            # The general assistant brief duplicates the dedicated Cogbot instructions.
+            # Retain repository instructions, profiles and the original conversation.
+            self._cached_system_prompt_static = ""
+            return "\n\n".join([parts["context"], parts["volatile"]])
+    return FileAgent
+
+
 def run_agent(agent_cls, opts, work, task, prompt, names, *, child=False):
     agent = agent_cls(**connection(opts), quiet_mode=True,
                       stream_delta_callback=None if child else getattr(opts, "emit", None),
@@ -286,4 +299,11 @@ def run(tools, opts, task):
             "Delegate independent investigation only when useful. Respect denied actions. "
             "Request explicit approval through the provided tools for host activity. "
             "Review each edit against its actual source. Changes made by a terminal command are temporary.")
-    return run_agent(AIAgent, opts, tools.work, ground(tools.work, task), prompt + context(tools.work, task), names)
+    grounded = ground(tools.work, task)
+    if grounded == task:
+        prompt += context(tools.work, task)
+    elif tools.files_only and opts.mode == "code" and opts.provider in ("local", "ollama"):
+        AIAgent = focused_agent(AIAgent)
+        prompt += (" The source excerpt is the completed read. When sufficient, call cog_edit directly. "
+                   "After the requested edits succeed, finish with a one-sentence summary.")
+    return run_agent(AIAgent, opts, tools.work, grounded, prompt, names)
