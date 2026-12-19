@@ -1,0 +1,96 @@
+import hashlib
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import TestCase
+from unittest.mock import patch
+import tempfile
+
+from cogbot import manage as m, onboarding, settings
+from cogbot.credentials import Keys
+
+
+class Distribution(TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        d = Path(tmp.name)
+        for mock in (patch.object(m, "root", return_value=d / "managed"),
+                     patch.object(m, "launcher", return_value=d / "bin/cogbot"),
+                     patch.object(settings, "preferences", return_value=d / "user/settings.json")):
+            mock.start()
+            self.addCleanup(mock.stop)
+        self.a = "0.6.0-" + "a"*12
+        self.b = "0.6.1-" + "b"*12
+
+    def test_untrusted_slot(self):
+        for slot in ["../home", None, self.a+"/other", "v0.6.1", "legacy"]:
+            with self.assertRaises(ValueError):
+                m.slot_path(slot)
+        for tag in ("../main", "v0.7.0-rc.1", "v0.6.0/upload"):
+            with self.assertRaises(ValueError):
+                m.versions(tag)
+        self.assertGreater(m.versions("v0.10.0"), m.versions("v0.9.99"))
+
+    def test_verify_asset(self):
+        asset = dict(name=m.BUNDLE, digest="sha256:"+hashlib.sha256(b"payload").hexdigest())
+        release = dict(tag_name="v0.6.1", assets=[asset])
+        with patch.object(m, "fetch", return_value=b"payload") as download:
+            self.assertEqual(m.verified_bundle(release), b"payload")
+            self.assertEqual(download.call_args.args[0], m.RELEASES+"v0.6.1/"+m.BUNDLE)
+            download.return_value = b"corrupt"
+            with self.assertRaisesRegex(ValueError, "mismatch"):
+                m.verified_bundle(release)
+            asset["digest"] = ""
+            with self.assertRaisesRegex(ValueError, "digest"):
+                m.verified_bundle(release)
+
+    def test_previous_version_verified_before_switch(self):
+        m.activate(self.b, self.a, False)
+        old = m.launcher().read_bytes()
+        with patch.object(m, "verify", side_effect=ValueError("bad")), self.assertRaises(ValueError):
+            m.rollback()
+        self.assertEqual(old, m.launcher().read_bytes())
+        self.assertEqual(m.state()["current"], self.b)
+        with patch.object(m, "verify") as check:
+            m.rollback()
+            check.assert_called_once_with(m.slot_path(self.a))
+            self.assertEqual(m.state()["current"], self.a)
+            self.assertEqual(m.state()["previous"], self.b)
+
+    def test_avoid_replacing_foreign_command(self):
+        m.atomic(m.launcher(), b"another command")
+        with self.assertRaises(ValueError):
+            m.activate(self.a, None, False)
+        self.assertEqual(m.launcher().read_bytes(), b"another command")
+
+    def test_uninstall_keeps_user_data(self):
+        settings.save("local", "model-1", None)
+        m.activate(self.a, None, False)
+        with patch.object(m, "WIN", False):
+            m.activate(self.a, None, False)
+            m.uninstall(True)
+        self.assertFalse(m.root().exists())
+        self.assertEqual(settings.load()[1], "model-1")
+
+    def test_update_offline_and_daily(self):
+        with patch.object(m, "managed", return_value=True), patch.object(m, "latest") as latest:
+            latest.return_value = {"tag_name": "v0.6.0"}
+            m.notification()
+            m.notification()
+            latest.assert_called_once()
+            (m.root()/"last-check").unlink()
+            latest.side_effect = OSError()
+            m.notification()
+
+    def test_setup_no_network_without_opt_in(self):
+        opts = SimpleNamespace(keys=Keys(), provider="ollama", model=None, access="ask", port=None)
+        with patch("builtins.input", side_effect=["local", "8888", "model-1", "files", "n"]), \
+                patch.object(onboarding.providers, "probe") as probe:
+            onboarding.setup(opts)
+            probe.assert_not_called()
+        self.assertEqual(settings.load(), ("local", "model-1", 8888))
+        self.assertEqual(onboarding.access(), "files")
+        self.assertEqual(set(json.loads(settings.preferences().read_bytes())), {"model", "provider", "port"})
+        settings.preferences().with_name("permissions.json").write_text("broken")
+        self.assertEqual(onboarding.access(), "files")

@@ -1,0 +1,129 @@
+name: Cogbot release
+on:
+  push:
+    branches: [main, cogbot-v0.6]
+    paths:
+      - 'cogbot/release/**'
+      - 'cogbot/manage.py'
+      - 'cogbot/start.py'
+      - 'cogbot/onboarding.py'
+      - 'cogbot/__init__.py'
+      - '.github/workflows/cogbot-release.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.repository == '0xaditya-sys/cogbot-engine'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: python -m unittest discover -s cogbot/tests
+      - id: version
+        run: |
+          python -I cogbot/release/build.py
+          echo "tag=v$(python -c 'import cogbot; print(cogbot.__version__)')" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          path: release-out/
+          name: package
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+  verify:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: package
+          path: release-out
+      - name: Install without a checkout and exercise the managed CLI
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            python -I cogbot/release/test_install.py
+          else
+            python3 -I cogbot/release/test_install.py
+          fi
+  publish:
+    if: github.ref == 'refs/heads/main' && github.repository == '0xaditya-sys/cogbot-engine'
+    needs: [build, verify]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      TAG: ${{ needs.build.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: package
+          path: release-out
+      - name: Verify manifest and require a new tag at the main branch tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd release-out && sha256sum -c SHA256SUMS)
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            echo "Existing version. Refusing to replace a published tag."
+            exit 1
+          fi
+      - name: Sign release artifacts with GitHub build provenance
+        id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: release-out/*
+          create-storage-record: false
+      - name: Publish the verified version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNATURE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          cp "$SIGNATURE" release-out/provenance.jsonl
+          gh release create "$TAG" release-out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --title "Cogbot Engine $TAG" --notes "Full Hermes CLI, focused edits, setup and version management. [Installation guide](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/cogbot/README.md) · [Benchmarks](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/cogbot/BENCHMARKS.md). Includes SHA-256 checksums and signed build provenance."
+  public-install:
+    needs: [publish, build]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    timeout-minutes: 12
+    env:
+      EXPECTED: ${{ needs.build.outputs.tag }}
+    steps:
+      - if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          irm https://github.com/0xaditya-sys/cogbot-engine/releases/latest/download/install.ps1 | iex
+          if ((cogbot version) -ne "Cogbot $($env:EXPECTED.Substring(1))") { throw 'Wrong version' }
+          cogbot doctor
+          cogbot update
+      - if: runner.os == 'Linux'
+        run: |
+          set -eo pipefail
+          curl -fsSL https://github.com/0xaditya-sys/cogbot-engine/releases/latest/download/install.sh | sh
+          export PATH="$HOME/.local/bin:$PATH"
+          test "$(cogbot version)" = "Cogbot ${EXPECTED#v}"
+          cogbot doctor
+          cogbot update

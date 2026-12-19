@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from . import __version__, engine, settings
+from . import __version__, engine, settings, manage, onboarding
 from .credentials import Keys
 from .shell import Session
 from .usage import Usage
@@ -20,7 +20,8 @@ def main(argv=None):
     saved_provider, saved_model, saved_port = settings.load()
     parser = argparse.ArgumentParser(prog="cogbot", description="Start an interactive project session, or run a single task.")
     parser.add_argument("--version", action="version", version=f"Cogbot {__version__}")
-    parser.add_argument("mode", nargs="?", choices=["check", "plan", "review", "code", "providers"])
+    parser.add_argument("mode", nargs="?", choices=["check", "plan", "review", "code", "providers",
+                    "setup", "doctor", "version", "update", "rollback", "uninstall"])
     parser.add_argument("task", nargs="?")
     parser.add_argument("--repo", type=Path, default=Path.cwd())
     parser.add_argument("--provider", choices=engine.PROVIDERS, default=os.getenv("COGBOT_PROVIDER", saved_provider))
@@ -40,7 +41,23 @@ def main(argv=None):
                          help="Use the standalone runner without Hermes or project memory.")
     parser.add_argument("--test", nargs=argparse.REMAINDER, help="Last option. Test executable followed by arguments.")
     parser.add_argument("--include-untracked", action="store_true", help="Also read untracked, non-ignored files in Git projects.")
+    parser.add_argument("--yes", action="store_true", help="Confirm uninstall without a prompt.")
     opts = parser.parse_args(argv)
+    opts.access = opts.access or onboarding.access()
+    if opts.mode in ("version", "update", "rollback", "uninstall"):
+        if opts.task:
+            parser.error("Unexpected argument.")
+        if opts.mode == "version":
+            print(f"Cogbot {__version__}")
+        elif not manage.managed():
+            parser.error("Use the GitHub Releases installer for managed commands.")
+        elif opts.mode == "uninstall":
+            manage.uninstall(opts.yes)
+        elif opts.mode == "rollback":
+            manage.rollback()
+        else:
+            manage.update()
+        return 0
     if opts.plain:
         os.environ["COGBOT_PLAIN"] = "1"
     opts.keys = Keys()
@@ -58,7 +75,16 @@ def main(argv=None):
         parser.error("--steps must be between 1 and 100.")
     if opts.resume and (opts.mode is not None or opts.no_save):
         parser.error("--resume requires interactive mode with session storage.")
+    if opts.mode == "setup":
+        onboarding.setup(opts)
+        return 0
+    if opts.mode == "doctor":
+        return onboarding.doctor(opts)
     if opts.mode is None:
+        if sys.stdin.isatty() and sys.stdout.isatty():
+            manage.notification()
+            if not opts.model and not opts.resume:
+                onboarding.setup(opts)
         if opts.test == []:
             parser.error("--test needs an executable.")
         opts.mode = "code"

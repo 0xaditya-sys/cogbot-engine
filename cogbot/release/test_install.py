@@ -1,0 +1,72 @@
+"""Destructive lifecycle tests restricted to clean GitHub-hosted runners."""
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+if os.getenv("GITHUB_ACTIONS") != "true" or os.getenv("RUNNER_ENVIRONMENT") != "github-hosted":
+    raise SystemExit("Requires a clean GitHub-hosted runner.")
+
+root = Path(__file__).resolve().parents[2]
+out = root / "release-out"
+win = os.name == "nt"
+home = Path.home()
+base = Path(os.environ["LOCALAPPDATA"]) / "Cogbot/managed" if win else home / ".local/share/cogbot/managed"
+launcher = home / (".cogbot/bin/cogbot.cmd" if win else ".local/bin/cogbot")
+prefs = home / ".cogbot/settings.json"
+assert not any(p.exists() for p in (base, launcher, prefs)), "Requires a new user profile"
+for line in (out / "SHA256SUMS").read_text().splitlines():
+    sha, file = line.split()
+    assert hashlib.sha256((out / file).read_bytes()).hexdigest() == sha
+
+with tempfile.TemporaryDirectory(prefix="Project with spaces ") as tmp:
+    project = Path(tmp)
+    (project / "hello.py").write_text("print('hello')\n")
+    (project / "cogbot.py").write_text("raise AssertionError('project import')\n")
+    def run(args, user_input="", **options):
+        subprocess.run(args, cwd=project, text=True, input=user_input, check=True, timeout=480, **options)
+
+    # Change only the distribution location. Use the real uv download and digest.
+    with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=str(out))) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        template = (out / ("install.ps1" if win else "install.sh")).read_text(encoding="ascii")
+        url = f"http://127.0.0.1:{server.server_port}"
+        script, count = re.subn(r"https://github.com/0xaditya-sys/cogbot-engine/releases/download/v[0-9.]+/", url+"/", template)
+        assert count == 1
+        if win:
+            (project / "install.ps1").write_text(script, encoding="ascii")
+            run(["powershell.exe", "-NoProfile", "-Command",
+                 "$ErrorActionPreference='Stop'; Get-Content -Raw -LiteralPath ./install.ps1 | Invoke-Expression; cogbot version"])
+        else:
+            run(["sh"], script.replace("--proto '=https'", "--proto '=http,https'"))
+        server.shutdown()
+    assert launcher.is_file()
+    state = json.loads((base / "state.json").read_text())
+    slot = base / "versions" / state["current"]
+    assert slot.is_dir()
+    env = dict(os.environ, PATH=str(launcher.parent)+os.pathsep+os.environ["PATH"], COGBOT_TEST_SLOT=str(slot))
+    run([str(launcher), "--version"])
+    run([str(launcher), "doctor"])
+    run([str(launcher), "setup"], "ollama\n\nsample-model\nask\nn\n")
+    saved = prefs.read_bytes()
+    assert json.loads(saved)["model"] == "sample-model"
+    run([str(launcher), "--plain", "--no-save"], "/status\n/exit\n")
+    run([sys.executable, str(root/"cogbot/tests/installed.py")], env=env)
+    run([str(launcher), "uninstall"], "\n")
+    assert launcher.exists()
+    run([str(launcher), "uninstall", "--yes"])
+    for _ in range(90):
+        if not base.exists():
+            break
+        time.sleep(0.5)
+    assert not launcher.exists() and not base.exists()
+    assert prefs.exists() and json.loads(prefs.read_bytes())["model"]
+    print("Clean install, full runtime, setup and data-preserving uninstall passed.")

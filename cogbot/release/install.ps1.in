@@ -1,0 +1,44 @@
+# Cogbot per-user installer for Windows PowerShell 5.1 and PowerShell 7.
+& {
+    $ErrorActionPreference = 'Stop'
+    $ProgressPreference = 'SilentlyContinue'
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+    switch ($arch) {
+        'AMD64' { $target = 'x86_64'; $hash = '@WINX@' }
+        'ARM64' { $target = 'aarch64'; $hash = '@WINA@' }
+        default { throw "Unsupported Windows CPU $arch" }
+    }
+    $temp = Join-Path ([IO.Path]::GetTempPath()) ("cogbot-" + [Guid]::NewGuid().ToString('N'))
+    $prior = $env:UV_PYTHON_INSTALL_DIR
+    $root = Join-Path $env:LOCALAPPDATA 'Cogbot\managed'
+    New-Item -ItemType Directory -Path $temp | Out-Null
+    Push-Location -LiteralPath $temp
+    try {
+        function Get-CogbotAsset($url, $path, $sha) {
+            Invoke-WebRequest -Uri $url -UseBasicParsing -OutFile $path
+            if ((Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash -ne $sha) {
+                throw "Checksum mismatch for $path. Installation stopped."
+            }
+        }
+        Write-Host 'Cogbot @VERSION@   1/3   Downloading verified components'
+        $uvzip = Join-Path $temp 'uv.zip'
+        $bundle = Join-Path $temp 'cogbot-engine.zip'
+        Get-CogbotAsset "https://github.com/astral-sh/uv/releases/download/0.13.5/uv-$target-pc-windows-msvc.zip" $uvzip $hash
+        Get-CogbotAsset '@BASE@/cogbot-engine.zip' $bundle '@BUNDLE@'
+        Expand-Archive -LiteralPath $uvzip -DestinationPath (Join-Path $temp 'uv')
+        $uv = (Get-ChildItem -Path (Join-Path $temp 'uv') -Recurse -Filter 'uv.exe' -File | Select-Object -First 1).FullName
+        if (!$uv) { throw 'Missing uv.exe' }
+        $env:UV_PYTHON_INSTALL_DIR = Join-Path $root 'python'
+        Write-Host 'Cogbot @VERSION@   2/3   Preparing private Python'
+        & $uv run --no-project --no-config --managed-python --python 3.14 python -I -X utf8 $bundle $uv
+        if ($LASTEXITCODE -ne 0) { throw 'Cogbot setup failed. See the message above.' }
+        $env:Path = "$HOME\.cogbot\bin;$env:Path"
+        & "$HOME\.cogbot\bin\cogbot.cmd" version
+        if ($LASTEXITCODE -ne 0) { throw 'Launcher verification failed.' }
+    } finally {
+        $env:UV_PYTHON_INSTALL_DIR = $prior
+        Pop-Location
+        Remove-Item -LiteralPath $temp -Recurse -Force
+    }
+}

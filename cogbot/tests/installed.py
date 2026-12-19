@@ -135,8 +135,12 @@ with tempfile.TemporaryDirectory() as temp, ThreadingHTTPServer(("127.0.0.1", 0)
     project.mkdir()
     (project / "other.txt").write_text("hello")
     assert "Use short comments" not in chat("/memory")
-    with zipfile.ZipFile(Path.home() / ".cogbot" / "cogbot.pyz") as bundle:
-        root, python = json.loads(bundle.read("runtime.json"))
+    if os.environ.get("COGBOT_TEST_SLOT"):
+        root = os.environ["COGBOT_TEST_SLOT"]
+        python = Path(root) / (".venv/Scripts/python.exe" if os.name == "nt" else ".venv/bin/python")
+    else:
+        with zipfile.ZipFile(Path.home() / ".cogbot" / "cogbot.pyz") as bundle:
+            root, python = json.loads(bundle.read("runtime.json"))
     seen.clear()
     subprocess.run([python, "-I", str(Path(__file__).resolve().with_name("integrations.py")),
                     root, str(server.server_port)], cwd=project, stdin=subprocess.DEVNULL,
