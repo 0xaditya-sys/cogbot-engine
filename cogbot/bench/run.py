@@ -44,8 +44,45 @@ for v in ["disabled"," DISABLED ","off","0",False]:
 try: click.BOOL.convert("sometimes",None,None)
 except click.BadParameter: pass
 else: raise AssertionError("invalid token accepted")'''),
+    "packaging": ("packaging==24.2", ("packaging/version.py", "packaging/__init__.py"),
+        "Add a public is_stable(text) function in version.py using the existing parse function. "
+        "Return False for prereleases and development versions, True for final and post releases. "
+        "Propagate invalid version errors. Re-export it from the package root.",
+        """import packaging
+from packaging import version
+assert packaging.is_stable is version.is_stable
+for v in ['1.2', '1.2.post1', '2!3.0+build']:
+    assert packaging.is_stable(v) is True
+for v in ['1.2a1', '1.2rc3','2.0.dev1']:
+    assert packaging.is_stable(v) is False
+try: packaging.is_stable('invalid')
+except version.InvalidVersion: pass
+else: raise AssertionError('expected invalid version')"""),
+    "idna": ("idna==3.10", ("idna/core.py", "idna/__init__.py"),
+        "In core.py add to_ascii(domain) using the existing encode function with UTS46 enabled. "
+        "Return ASCII text, propagate invalid inputs. Re-export to_ascii from the package root.",
+        """import idna
+from idna import core
+assert idna.to_ascii is core.to_ascii
+assert idna.to_ascii('BÜCHER.de') == 'xn--bcher-kva.de'
+assert idna.to_ascii('Example.ORG.') == 'example.org.'
+assert idna.encode('example.org') == b'example.org'
+try: idna.to_ascii('a..b')
+except idna.IDNAError: pass
+else: raise AssertionError('expected IDNAError')"""),
+    "itsdangerous": ("itsdangerous==2.2.0", ("itsdangerous/encoding.py", "itsdangerous/__init__.py"),
+        "In encoding.py add encode_text(value) accepting Unicode text and returning unpadded URL-safe "
+        "base64 as ASCII text using base64_encode. Re-export encode_text from the package root.",
+        """import itsdangerous as pkg
+from itsdangerous import encoding
+import base64
+assert pkg.encode_text is encoding.encode_text
+for v in ['', 'a', 'café', 'हैलो', '💡']:
+    expected = base64.urlsafe_b64encode(v.encode()).rstrip(b'=').decode('ascii')
+    assert pkg.encode_text(v) == expected
+assert isinstance(encoding.base64_encode(b'a'),bytes)"""),
 }
-MODEL = "cogbench"
+MODEL = os.getenv("COGBOT_BENCH_MODEL", "cogbench")
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -55,7 +92,7 @@ def cogbot(task):
     from cogbot.credentials import Keys
     from types import SimpleNamespace
     opts = SimpleNamespace(repo=Path.cwd(), include_untracked=False, keys=Keys(), mode="code", runtime="hermes",
-                           provider="local", model=MODEL, port=11434, steps=7, no_save=True, test=None)
+                           provider=os.getenv("COGBOT_BENCH_PROVIDER", "ollama"), model=MODEL, port=11434, steps=7, no_save=True, test=None)
     cli = Session(opts)
     cli.refresh()
     cli.ask(task)
@@ -84,9 +121,13 @@ def run(case):
         clean.mkdir()
         shutil.move(str(deps / case), str(clean / case))
         passed, error = grade(clean, tests, deps)
-        assert not passed and ("AssertionError" in error or "BadParameter" in error), error
-        original = (clean / target).read_text()
+        assert not passed and any(x in error for x in ("AssertionError", "BadParameter", "AttributeError")), error
+        targets = [target] if isinstance(target, str) else list(target)
+        original = {t: (clean / t).read_text() for t in targets}
+        target = " and ".join(targets)
         prompt = f"Edit {target} in this working tree. {prompt} Make a minimal source change using your editing tools. Only edit that file. Do not run commands. Finish after editing."
+        if len(targets) > 1:
+            prompt = prompt.replace("Only edit that file.", "Only edit those two files.")
         print("TASK", package, prompt, flush=True)
         for name in sys.argv[2:] or ["cogbot", "claude"]:
             repo = base / name
@@ -112,12 +153,22 @@ def run(case):
                 print("PARTIAL", (exc.stdout or b"")[-500:], (exc.stderr or b"")[-500:])
                 status = "timeout"
             elapsed = round(time.monotonic() - start, 1)
-            changed = (repo / target).read_text()
-            diff = list(difflib.unified_diff(original.splitlines(), changed.splitlines(), n=1))
-            print("PATCH", "\n".join(diff)[:1000])
+            changed = []
+            for path in targets:
+                updated = (repo / path).read_text()
+                if original[path] != updated:
+                    changed.append(path)
+                    diff = difflib.unified_diff(original[path].splitlines(), updated.splitlines(), n=1)
+                    print("PATCH", path, "\n".join(diff)[:1000])
             success, error = grade(repo, tests, deps)
-            print("SCORE", json.dumps(dict(package=package, agent=name, seconds=elapsed, status=status,
-                  changed=original != changed, passed=success and original != changed, error=error)), flush=True)
+            out_of_scope = [str(f.relative_to(repo)) for f in repo.rglob("*") if f.is_file()
+                            and str(f.relative_to(repo)) not in targets
+                            and (not (clean / f.relative_to(repo)).exists()
+                                 or f.read_bytes() != (clean / f.relative_to(repo)).read_bytes())]
+            score = dict(package=package, agent=name, seconds=elapsed, status=status,
+                         model=os.getenv("WEIGHTS", MODEL), changed=changed, extra=out_of_scope,
+                         passed=success and changed == targets and not out_of_scope and status == 0, error=error)
+            print("SCORE", json.dumps(score), flush=True)
 
 
 if __name__ == "__main__":

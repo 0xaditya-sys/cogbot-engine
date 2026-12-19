@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from .index import context
 from .focus import ground
+from . import proposals
 from .providers import route
 from .tools import schema
 from .runner import PROMPT_LOCK, run_test
@@ -312,4 +313,27 @@ def run(tools, opts, task):
             "cases. Do not run commands. If a tool reports an error, retry with corrected arguments. "
             "When edits succeed, finish with a brief summary. Changes need user approval. Do not claim "
             "to have saved or tested the proposal.")
+        if opts.provider == "ollama" and proposals.requested(task) and not getattr(opts, "repairing", False):
+            paths = proposals.local_scope(tools.work, task)
+            if paths:
+                return structured(AIAgent, tools, opts, grounded, names, paths)
     return run_agent(AIAgent, opts, tools.work, grounded, prompt, names)
+
+
+def structured(base, tools, opts, grounded, names, paths):
+    cls = proposals.constrained(base, paths)
+    emit, prior = getattr(opts, "emit", None), list(getattr(opts, "history", []))
+    opts.emit = None  # Never stream unfinished JSON into the terminal.
+    feedback = ""
+    try:
+        for attempt in range(min(2, opts.steps)):
+            opts.history = prior.copy()
+            content = run_agent(cls, opts, tools.work, grounded + feedback, proposals.PROMPT, names)
+            try:
+                return proposals.accept(tools, content, paths)
+            except ValueError as exc:
+                feedback = "\nPrevious edit rejected. Retry the whole proposal. " + str(exc)[:400]
+                if attempt + 1 >= min(2, opts.steps):
+                    return "No edits staged. " + str(exc)[:400]
+    finally:
+        opts.emit = emit

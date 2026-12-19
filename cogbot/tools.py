@@ -4,6 +4,7 @@ import subprocess
 import sys
 from . import lsp, ui
 from .focus import check_python
+from .proposals import parameters, stage_batch
 from .patches import stage
 from .runner import PROMPT_LOCK, run_test
 from .workspace import safe_display
@@ -24,6 +25,8 @@ def schemas(mode, test):
         schema("cog_checks", "Show local credential and GitHub Actions hygiene warnings without secret values."),
     ]
     if mode == "code":
+        result.append(dict(name="cog_batch", parameters=parameters(),
+                           description="Stage 1-12 ordered, exact path/old/new replacements together across files. All revert on any error."))
         result.append(schema("cog_patch", "Stage one unified diff across files. Use --- a/path (or --- /dev/null for creation), +++ b/path, exact @@ -start,count +start,count @@ hunks with context. No renames or deletions.", patch="string"))
         result.append(schema("cog_edit", "Propose replacing one unique exact string, preserving line endings. Use empty old only to create a file. Success means staged for human review.", path="string", old="string", new="string"))
         if test:
@@ -63,13 +66,15 @@ class Tools:
                     if fields[k]["type"] == "integer":
                         if type(v) is not int or v < 0:
                             raise ValueError("Use a non-negative integer.")
-                    elif not isinstance(v, str):
+                    elif fields[k]["type"] != "array" and not isinstance(v, str):
                         raise ValueError("Expected a string.")
                 ui.activity(name, args.get("path") or args.get("query", ""))
-                if name in ("cog_edit", "cog_patch"):
+                if name in ("cog_edit", "cog_patch", "cog_batch"):
                     before = self.work.edits.copy()
                     try:
                         output = self.execute(name, **args)
+                        if before == self.work.edits:
+                            raise ValueError("No change. Replace the original text with different text.")
                         for path, new in self.work.edits.items():
                             old = before.get(path, self.work.base.get(path))
                             if old != new:
@@ -88,6 +93,8 @@ class Tools:
             return lsp.query(self.work, self.server, **args)
         if name == "cog_index":
             return self.work.index().search(args["query"]) or "No matches. Try cog_search."
+        if name == "cog_batch":
+            return stage_batch(self.work, args["edits"])
         if name == "cog_patch":
             return stage(self.work, args["patch"])
         files = self.work.files()
