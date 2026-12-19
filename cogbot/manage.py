@@ -110,14 +110,22 @@ def path_setup():
 def shell_bytes(folder):
     exe, script = python(folder), folder / "cogbot/start.py"
     if WIN:
-        line = f'"{exe}" -I -X utf8 "{script}"'.replace("%", "%%")
+        # cmd.exe resumes a replaced batch file at its old byte offset. Keep
+        # the end of the invocation fixed across version lengths. Use the slot
+        # once so old launchers with two absolute paths land in whitespace.
+        slot = str(folder).replace("%", "%%")
+        invocation = (f'set "COGBOT_SLOT={slot}"\r\n'
+                      r'"%COGBOT_SLOT%\.venv\Scripts\python.exe" -I -X utf8 "%COGBOT_SLOT%\cogbot\start.py" %*')
+        legacy = f'"{exe}" -I -X utf8 "{script}"'.replace("%", "%%") + " %*"
+        # Match the v0.10.0 cursor even if a user rolls back twice.
+        width = len(legacy.encode()) + 2 * (len("0.10.0-000000000000") - len(folder.name))
         # Run cleanup in the invoking shell after the locked interpreter exits.
         # The one-use marker is issued only by a confirmed uninstall.
         base = str(root()).replace("%", "%%")
         return ("\r\n".join([
             "@echo off", "rem Cogbot launcher managed", "setlocal DisableDelayedExpansion",
             'set "COGBOT_REMOVE_ID=%RANDOM%-%RANDOM%-%RANDOM%"',
-            line + " %*", "if not %ERRORLEVEL%==0 exit /b %ERRORLEVEL%",
+            invocation + " " * (width - len(invocation.encode())), "if not %ERRORLEVEL%==0 exit /b %ERRORLEVEL%",
             rf'if not exist "{base}\remove-%COGBOT_REMOVE_ID%" exit /b 0',
             rf'rmdir /s /q "{base}"',
             rf'if exist "{base}" exit /b 1',

@@ -32,6 +32,23 @@ class Distribution(TestCase):
                 m.versions(tag)
         self.assertGreater(m.versions("v0.10.0"), m.versions("v0.9.99"))
 
+    def test_windows_launcher_resume_offset(self):
+        with patch.object(m, "WIN", True):
+            versions = ("0.9.0", "0.10.1", "0.10.11", "10.100.101")
+            folders = [m.slot_path(v + "-" + "a"*12) for v in versions]
+            scripts = [m.shell_bytes(folder) for folder in folders]
+            prefix = scripts[0].split(b'set "COGBOT_SLOT=', 1)[0]
+            old = [prefix + (f'"{m.python(folder)}" -I -X utf8 "{folder / "cogbot/start.py"}"'
+                             .replace("%", "%%") + " %*\r\n").encode() for folder in folders[:2]]
+        check = b"if not %ERRORLEVEL%"
+        offsets = {script.index(check) for script in scripts}
+        self.assertEqual(len(offsets), 1)
+        # A pre-fix launcher has no padding after the argument list.
+        self.assertEqual(offsets, {len(old[1])})
+        for offset in map(len, old):
+            for new in scripts:
+                self.assertTrue(new[offset:].lstrip().startswith(check))
+
     def test_verify_asset(self):
         asset = dict(name=m.BUNDLE, digest="sha256:"+hashlib.sha256(b"payload").hexdigest())
         release = dict(tag_name="v0.6.1", assets=[asset])

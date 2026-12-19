@@ -1,7 +1,7 @@
 name: Cogbot release
 on:
   push:
-    branches: [main]
+    branches: [main, cogbot-v0.10]
     paths:
       - 'cogbot/release/**'
       - 'cogbot/manage.py'
@@ -101,7 +101,7 @@ jobs:
         run: |
           cp "$SIGNATURE" release-out/provenance.jsonl
           gh release create "$TAG" release-out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
-            --title "Cogbot Engine $TAG" --notes "Full Hermes CLI with reviewable GitHub issue fixes, compiler-guided repair, line-specific verification and cached repository queries. [Installation guide](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/cogbot/README.md) · [Benchmarks](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/cogbot/BENCHMARKS.md). Includes SHA-256 checksums and signed build provenance."
+            --title "Cogbot Engine $TAG" --notes "Fixes a Windows launcher warning when rolling back across version lengths. Includes the full Hermes CLI with reviewable GitHub issue fixes, compiler-guided repair, line-specific verification and cached repository queries. [Installation guide](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/cogbot/README.md) · [Benchmarks](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/cogbot/BENCHMARKS.md). Includes SHA-256 checksums and signed build provenance."
   public-install:
     needs: [publish, build]
     runs-on: ${{ matrix.os }}
@@ -143,5 +143,8 @@ jobs:
           if ((cogbot version) -ne 'Cogbot 0.9.0') { throw 'Missing previous version' }
           cogbot update
           if ($LASTEXITCODE -ne 0 -or (cogbot version) -ne "Cogbot $($env:EXPECTED.Substring(1))") { throw 'Update failed' }
-          cogbot rollback
-          if ($LASTEXITCODE -ne 0 -or (cogbot version) -ne 'Cogbot 0.9.0') { throw 'Rollback failed' }
+          $rollback = & cogbot rollback 2>&1
+          $status = $LASTEXITCODE
+          $rollback | Write-Host
+          if ($status -ne 0 -or ($rollback -join " ") -match "not recognized") { throw 'Rollback command failed' }
+          if ((cogbot version) -ne 'Cogbot 0.9.0') { throw 'Rollback failed' }

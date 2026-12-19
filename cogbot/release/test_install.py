@@ -71,7 +71,8 @@ sys.path.insert(0, sys.argv[1])
 from cogbot import manage as m
 name = "cogbot/__init__.py"
 prefix, patch = m.__version__.rsplit(".", 1)
-new = prefix + "." + str(int(patch) + 1)
+# Force a different path length to catch cmd.exe resuming mid-command.
+new = prefix + "." + str(int(patch) + 10**len(patch))
 buffer = io.BytesIO()
 with zipfile.ZipFile(sys.argv[2]) as src, zipfile.ZipFile(buffer, "w") as dest:
     for info in src.infolist():
@@ -88,7 +89,10 @@ m.update()
 assert m.state()["current"].startswith(new + "-")
 """, str(slot), str(out/"cogbot-engine.zip")])
     assert json.loads((base / "state.json").read_text())["previous"] == state["current"]
-    run([str(launcher), "rollback"])
+    restored = subprocess.run([str(launcher), "rollback"], cwd=project, text=True,
+                              capture_output=True, timeout=480)
+    print(restored.stdout)
+    assert restored.returncode == 0 and not restored.stderr.strip(), restored.stderr
     assert json.loads((base / "state.json").read_text())["current"] == state["current"]
     assert prefs.read_bytes() == before
     run([str(launcher), "uninstall"], "\n")
