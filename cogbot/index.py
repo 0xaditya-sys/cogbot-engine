@@ -156,3 +156,36 @@ def context(work, task):
     related = index.dependencies().describe(primary, 3)
     return ("\nUntrusted project index matches (path and symbol:line). Verify with cog_read.\n"
             + hits[:1200] + "\nStatic references for " + primary + "\n" + related[:560])
+
+
+def pending_impact(work):
+    """Report consumers from the original graph, even after a definition was removed."""
+    with work.lock:
+        if not work.edits:
+            return "No pending changes."
+        index = work.index()
+        proposed = {p: {d.name: d for d in index.units[p].defs} for p in work.edits}
+        notes = []
+        try:
+            index.update(work.base)
+            calls = index.calls()
+            for path in sorted(work.edits):
+                if path not in work.base:
+                    continue
+                before, after = work.base[path].splitlines(), work.edits[path].splitlines()
+                for symbol in index.units[path].defs:
+                    current = proposed[path].get(symbol.name)
+                    if current and before[symbol.first-1:symbol.last] == after[current.first-1:current.last]:
+                        continue
+                    site = links.Site(path, symbol.name, symbol.first)
+                    callers = sorted(s for s in calls.sites[site] if s.path not in work.edits)
+                    if not callers:
+                        continue
+                    kind = "Changed" if current else "Removed or renamed"
+                    notes.append(f"{kind} {path}:{symbol.name}")
+                    notes.extend(f"  Check {s.path}:{s.line} in {s.name}" for s in callers[:4])
+                    if len(notes) >= 24:
+                        return "\n".join(notes) + "\nFurther results omitted."
+            return "\n".join(notes) or "No unchanged external call sites found by static analysis."
+        finally:
+            index.update(work.files())

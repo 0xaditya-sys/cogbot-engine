@@ -5,6 +5,7 @@ import time
 
 from . import __version__, engine, settings, sessions
 from .streaming import Display
+from .index import pending_impact
 from . import ui, runner, changes, lsp
 from .ui import paint, show_diff
 from .usage import Usage
@@ -29,7 +30,7 @@ HELP = """
   /map                      Show central files and parser coverage
   /find DESCRIPTION         Search local concepts and related code
   /trace [PATH:]SYMBOL      Follow calls and callers up to three hops
-  /impact PATH              Show direct and indirect importers and tests
+  /impact [PATH]            Inspect dependencies or review pending edits
   /context TASK             Preview automatic source selection offline
   /index [query]            Show indexed files and symbols
   /sessions  /resume [id]   List or reopen saved sessions in this project
@@ -270,12 +271,12 @@ class Session:
                 answer = index.calls().trace(arg)
             print(safe_display(answer or "No matches."))
         elif cmd in ("/impact", "/context"):
-            if not arg:
-                raise ValueError("Supply an indexed path for /impact or a task for /context.")
+            if cmd == "/context" and not arg:
+                raise ValueError("Supply a task for /context.")
             if not self.work.edits:
                 self.refresh()
             if cmd == "/impact":
-                print(safe_display(self.work.index().dependencies().describe(arg)))
+                print(safe_display(self.work.index().dependencies().describe(arg) if arg else pending_impact(self.work)))
             else:
                 from .focus import snippets
                 from .index import context
@@ -327,6 +328,8 @@ class Session:
                 self.ask(arg)
         elif cmd == "/diff":
             show_diff(self.work)
+            if self.work.edits:
+                print("  /impact to check callers outside this proposal")
         elif cmd == "/apply":
             show_diff(self.work)
             if self.work.edits and input("Type apply to save the displayed changes > ") == "apply":

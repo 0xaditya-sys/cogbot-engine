@@ -75,7 +75,7 @@ These commands read the filtered project snapshot and pending edits. They make n
 - `/map` ranks up to 16 files by direct importers and dependencies. Each row shows the parser used. Python uses its standard syntax tree. Full installations include Tree-sitter for JavaScript, JSX, TypeScript, TSX, Go and Rust. The installer verifies the wheels in [analysis.lock](analysis.lock) in a separate directory alongside the private interpreter. The portable runtime can fall back to declaration patterns.
 - `/find` searches identifiers, paths and source text, including comments. It groups common developer synonyms and weights distinctive words. With NumPy and enough candidates, it reranks up to 128 files using latent semantic indexing on a local term matrix. Scores are relative to one query. They are not probabilities. A small or unfamiliar vocabulary can miss synonyms. The first 24,576 characters per file feed the term counts, with additional weighting for indexed names.
 - `/trace` shows the definition, direct call sites and caller and callee chains up to three edges away. Use `path:symbol` to disambiguate names or qualify a method with its class. The graph covers local imports, common aliases, relative modules, basic JSON TypeScript path mappings, same-directory Go calls and simple Rust modules. Dynamic dispatch, shadowing, complex re-exports, generated code and build-specific aliases can lead to missing or inaccurate edges. Use `/lsp` to check an important reference.
-- `/impact` traces file imports independently from calls and identifies tests up to three hops away. Results are bounded. Importing a module does not establish that every function is used.
+- `/impact` traces file imports independently from calls and identifies tests up to three hops away. Results are bounded. Importing a module does not establish that every function is used. With pending edits, run `/impact` without a path to see callers in untouched files that may need updating, including callers of renamed or removed symbols. This uses the original call graph and is advisory.
 - `/context` previews source selection. Exact definitions, nearby callers, callees and tests can be included automatically. A natural-language description can retrieve candidate excerpts when it contains no clear symbol. Verify the match before requesting a broad edit. Included excerpts are sent to the selected model on the actual turn.
 
 Both the main agent and read-only workers can use `cog_index` with a symbol, `map:`, `find:description` or `trace:symbol`. No extra server is required.
@@ -149,7 +149,7 @@ Local providers require a model already running. For hosted models, use the prov
 | /plan, /review, /code | Set mode, optionally append a task on the same line |
 | /map, /find DESCRIPTION | Inspect central files or search by concept |
 | /trace [PATH:]SYMBOL | Follow callers, call sites and callees |
-| /impact PATH, /context TASK | Inspect direct and indirect dependencies or selected source |
+| /impact [PATH], /context TASK | Review pending callers, inspect dependencies or preview selected source |
 | /solve TASK | Propose and test an implementation with bounded repairs |
 | /index [query] | Show index counts and find files or declarations |
 | /lsp | List supported language servers and query syntax |

@@ -1,8 +1,64 @@
-# Cogbot 0.7 coding evaluation
+# Cogbot 0.8 coding evaluation
+
+December 19, 2026 · Three coding CLIs, two local open-weight models, 50 tasks per pairing. The benchmark contains 300 independent attempts.
+
+## Results
+
+| Model | Client | Pass | Timeout | Unchanged | Failed checks | Other | Median seconds |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| qwen3.5:9b | cogbot | 20 | 3 | 2 | 24 | 1 | 46.4 |
+| qwen3.5:9b | codex | 1 | 44 | 1 | 4 | 0 | 300.1 |
+| qwen3.5:9b | claude | 6 | 40 | 0 | 4 | 0 | 300.2 |
+| gemma4:e4b | cogbot | 16 | 3 | 7 | 24 | 0 | 30.1 |
+| gemma4:e4b | codex | 0 | 46 | 4 | 0 | 0 | 300.2 |
+| gemma4:e4b | claude | 21 | 25 | 2 | 2 | 0 | 295.8 |
+
+Each row contains 50 trials. The median includes timeouts. A timeout gets no credit, including when the client has already changed files. Other covers unexpected files, invalid output or a nonzero client exit. The failed-checks column includes test, compiler and type errors in completed edits.
+
+| Model | Client | Python | JavaScript | TypeScript | Go | Rust | Two files |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| qwen3.5:9b | cogbot | 3 | 5 | 4 | 4 | 4 | 2 |
+| qwen3.5:9b | codex | 0 | 0 | 1 | 0 | 0 | 0 |
+| qwen3.5:9b | claude | 3 | 2 | 0 | 0 | 1 | 0 |
+| gemma4:e4b | cogbot | 2 | 3 | 4 | 2 | 5 | 3 |
+| gemma4:e4b | codex | 0 | 0 | 0 | 0 | 0 | 0 |
+| gemma4:e4b | claude | 1 | 6 | 0 | 7 | 7 | 6 |
+
+The language columns each have 10 tasks. The last column covers the 20 tasks requiring coordinated changes to both the implementation and its public interface.
+
+Across the two models Cogbot passed 36/100 attempts, Claude Code passed 27/100 and Codex passed 1/100. The five-minute budget materially shaped this order. Codex timed out 90 times, Claude Code 65 times and Cogbot 6 times. File changes were already present at the deadline for 11 Codex attempts and 19 Claude Code attempts. These partial edits were not graded for correctness. One Cogbot Rust run exhausted the Hermes turn budget.
+
+The largest gap for Cogbot was changing both sides of an interface. On two-file tasks Cogbot passed 5/40 attempts, Claude Code 6/40 and Codex 0/40. On 16 of those attempts Cogbot changed just one file and failed the checks. On ten more, both files changed but the implementation still failed. The index can help locate relevant code, but finding both layers does not guarantee a correct edit.
+
+[Separate retrieval checks](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50499779214) on Windows and Linux confirmed both paths appeared in the selected context for all 50 prompts after the numeric-range fix. Those checks used the same known fixtures and did not run inference. They earn no coding credit.
+
+## What was compared
+
+- [Cogbot 0.8 candidate](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50493923909) at [ed9b15c](https://github.com/0xaditya-sys/cogbot-engine/commit/ed9b15cb542f18d8d9750be0ee244d23fbda650a) used a full Hermes session and its file tools. The release adds a review of callers outside a pending change, ranks declarations within semantic file matches and fixes a retrieval bug where numeric ranges such as `0..100` looked like file paths. Four prompts contained such ranges. Their original scores stand. The results belong to that measured commit.
+- [Codex CLI 0.179.0](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50493318735) used the local Responses endpoint and had shell access inside a disposable container. [Claude Code 2.1.353](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50493097515) used the local Messages endpoint with read, edit, write, glob and grep tools. Both containers had access to the local model and their temporary project without an external network or host checkout. A preliminary Codex setup run tried to pull the alias while offline. We configured the local endpoint directly before scoring.
+- Each job verified the base Ollama model ID prefix, either `56671c2ab938` (Qwen3.5 9B) or `dc35e8d9c606` (Gemma 4 E4B). Model defaults were seed 47, temperature 0, 65,536 context tokens and 1,536 predicted tokens per request. Clients may override defaults. There was no hosted inference. Tool protocols, client prompts, internal turn limits and context use differ. Cogbot uses seven agent steps with up to two calls for a structured edit. The common external budget is 300 seconds per task.
+- All three clients saw the same source, task and wall-clock budget on separate GitHub-hosted Ubuntu CPU runners. Each group ran five fresh clients and temporary projects, sharing an Ollama process for those five attempts. Startup and model loading count toward time. Hardware variance and prefix caching can affect scores.
+- Each project is a generated two-file maintenance fixture with ten functions per layer. The prompts name the behavior and symbol, without specifying the target file. The [50 tasks](bench/tickets.py) are public. Only source files are placed in the client workspace. The same hidden-at-run-time checks validate both layers and exercise boundary cases. The [controls](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50492923212) confirmed that all original versions failed and all reference fixes passed. Grading runs in non-root, network-disabled containers with read-only input. A pass requires a completed turn, a source change, no extra files and passing checks. The checks do not guarantee all unrelated behavior was preserved.
+- This measures small edits under a CPU deadline. It cannot rank general engineering ability, hosted Codex or Claude models, or production performance on large repositories. Each pairing has one attempt per task. This is a different suite from 0.7. Do not compare their percentages as a version-to-version change.
+
+## Reproduce
+
+Run **Cogbot fixtures** in GitHub Actions to validate the [grader](bench/compare.py), then **Cogbot benchmark** on a trusted revision. The [full matrix](../.github/workflows/cogbot-bench.yml) runs 60 jobs and downloads substantial model weights. Review the SCORE lines. A successful job means it finished grading, including failed attempts. Each [trial record](bench/results-v0.8.jsonl) includes the run and job IDs. To inspect a job, append `/actions/runs/<run>/job/<job>` to the GitHub repository URL.
+
+```sh
+python cogbot/bench/report.py cogbot/bench/results-v0.8.jsonl
+python -I cogbot/bench/retrieval.py
+```
+
+The offline [retrieval check](bench/retrieval.py) builds 5,000 generated Python files in memory. Across 100 exact-symbol queries it verifies that the returned snippets contain the definition, two callers and a test three hops away, excluding the unrelated legacy module. A one-file change must remove a stale call and reparse only that file. All 100 queries passed locally. This checks a fixed graph pattern and excludes disk scanning, inference and real-world semantic relevance.
+
+---
+
+## Historical results for Cogbot 0.7
 
 December 19, 2026 · Six tasks on published Python packages · Local inference only
 
-## Results
+### Results
 
 [Final evaluation](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50483390478) on [6e1dc5b](https://github.com/0xaditya-sys/cogbot-engine/commit/6e1dc5b621fd6998df051e7e6e6a0d5420db7dd8). Each cell records one attempt and elapsed agent time in seconds. A dash means the model was outside that task's evaluation matrix.
 
@@ -20,16 +76,16 @@ Qwen3.5 passed two of the three original tasks and two of the three new two-file
 
 The smaller Qwen3 4B model fell from 1/3 on 0.6 to 0/3 here. All three proposed edits failed exact source matching. The provider selection changed from generic local to Ollama on the same server software to activate structured proposals. The grading rules also tightened. This comparison combines changes in the harness, model interface and runner conditions.
 
-## What the evaluation measures
+### What the evaluation measures
 
 - Each job installs a pinned package, checks that a regression fails on the original, and gives Cogbot the task and target paths. The first three tasks repeat 0.6. The last three require implementing a function and exporting it from a second file.
 - The full Hermes session runs on an Ubuntu CPU runner with file tools only. The model never sees the grader and cannot run commands. The harness applies proposals only to a temporary copy. A passing score requires a successful agent exit, changes to every required file, no additional changed or created files, and passing assertions in a non-root, read-only Python 3.12 container with networking disabled.
 - These are small, known-path tasks used during development. The [first run](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50482421488) scored 2/6 for Qwen3.5 and 2/6 for Gemma. The [second run](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50482924766) scored 4/6 and 2/6. The final candidate added a second review for a single replacement and clearer feedback on rejected changes. Code changes and runner variability prevent attributing score differences to a single feature.
 - The suite does not measure repository discovery, the interactive `/solve` test loop, other languages or general coding ability. There was no hosted inference or Claude Code comparison in 0.7. The historical Claude Code run below used local Qwen weights.
 
-## Reproduce the 0.7 evaluation
+### Reproduce the 0.7 evaluation
 
-Run [Cogbot benchmark](../.github/workflows/cogbot-bench.yml) from GitHub Actions on a trusted revision. Inspect the `SCORE` line per job. A green workflow indicates the evaluation ran, including when the model failed a task. [Task definitions and checks](bench/run.py) are public. The workflow downloads models and packages and uses 15 separate runners. It needs no model API key.
+The [0.7 workflow](https://github.com/0xaditya-sys/cogbot-engine/blob/v0.7.0/.github/workflows/cogbot-bench.yml) is preserved at the release tag. Inspect the `SCORE` line per job. A green workflow indicates the evaluation ran, including when the model failed a task. [Task definitions and checks](https://github.com/0xaditya-sys/cogbot-engine/blob/v0.7.0/cogbot/bench/run.py) are public. The workflow downloads models and packages and uses 15 separate runners. It needs no model API key.
 
 Ollama 0.40.24 uses model ID prefixes `56671c2ab938` (qwen3.5:9b), `dc35e8d9c606` (gemma4:e4b) and `0edcdef34593` (qwen3:4b-instruct). Settings are temperature 0, seed 47, 65,536 context tokens, a configured 1,536 prediction limit, seven agent steps and a 300-second timeout. Timing includes startup and cold inference. Individual runs can vary.
 

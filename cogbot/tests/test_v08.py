@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from cogbot import focus, proposals, syntax
 from cogbot.credentials import Keys
-from cogbot.index import RepoIndex
+from cogbot.index import RepoIndex, pending_impact
 from cogbot.shell import Session
 from cogbot.tools import Tools
 from cogbot.workspace import Workspace
@@ -162,6 +162,23 @@ class Knowledge(unittest.TestCase):
             data = self.tools.call("cog_index", {"query": query})
             self.assertIn(expected, json.loads(data)["result"])
         self.assertFalse(self.work.edits)
+
+    def test_impact_of_rename_retains_original_callers_and_overlay(self):
+        self.work.edit("src/billing.py", "def subtotal", "def reduced")
+        result = pending_impact(self.work)
+        self.assertIn("Removed or renamed src/billing.py:subtotal", result)
+        self.assertIn("src/handlers.py:2", result)
+        self.assertTrue(self.work.index().calls().lookup("reduced"))
+        self.assertFalse(self.work.index().calls().lookup("subtotal"))
+        self.work.edit("src/handlers.py", "subtotal", "reduced")
+        self.assertNotIn("Check src/handlers.py", pending_impact(self.work))
+
+    def test_impact_filters_unchanged_definitions(self):
+        self.assertIn("No pending", pending_impact(self.work))
+        self.work.edit("src/billing.py", "decoy", "ignored")
+        self.assertNotIn("Check src/handlers.py", pending_impact(self.work))
+        self.work.edit("src/billing.py", "price + 2", "price + 3")
+        self.assertIn("Check src/handlers.py:2", pending_impact(self.work))
 
     def test_cli_offline(self):
         opts = SimpleNamespace(repo=self.root, mode="plan", no_save=True, keys=Keys(), model=None,
