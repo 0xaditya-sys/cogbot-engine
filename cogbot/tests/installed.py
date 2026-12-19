@@ -62,6 +62,17 @@ class Model(BaseHTTPRequestHandler):
             reply.update(content=None, tool_calls=[{
                 "type": "function", "id": "call_1", "function": {
                     "name": "cog_read", "arguments": json.dumps({"path": "hello.txt", "start": 1})}}])
+        if messages[-1]["role"] == "user" and "structured-probe" in str(messages[-1]):
+            reply["content"] = json.dumps({"edits": [
+                {"path":"main.py", "old":"return 1", "new":"return 2"},
+                {"path":"hello.txt", "old":"unique-file-result", "new":"review-batch"}]})
+        if messages[-1]["role"] == "user" and "unfulfilled-probe" in str(messages[-1]):
+            reply["content"] = "I changed the greeting."
+        if messages[-1]["role"] == "user" and "No new changes were actually staged" in str(messages[-1]):
+            reply.update(content=None, tool_calls=[{
+                "type":"function", "id":"call_recovered", "function": {
+                    "name":"cog_edit", "arguments":json.dumps({
+                        "path":"hello.txt", "old":"unique-file-result", "new":"recovered-proposal"})}}])
         stream = bool(data.get("stream"))
         if stream and reply.get("tool_calls"):
             reply["tool_calls"][0]["index"] = 0
@@ -131,6 +142,19 @@ with tempfile.TemporaryDirectory() as temp, ThreadingHTTPServer(("127.0.0.1", 0)
     assert (project / "main.py").read_text() == "def greet(): return 1\n"
     assert any("verify-saved" in str(d["messages"]) and "patch-sample" in str(d["messages"]) for d in seen)
     print("Streaming, index, patch, resume and approval passed.")
+    seen.clear()
+    shown = chat("Edit main.py and hello.txt structured-probe\n/diff\n/discard", "--provider", "ollama", "--no-save")
+    assert "review-batch" in shown and "return 2" in shown, shown
+    assert (project/"hello.txt").read_text() == "unique-file-result"
+    assert any(d.get("response_format", {}).get("type") == "json_schema" and not d.get("tools")
+               for d in seen), "Missing structured response schema"
+    seen.clear()
+    result = chat("Edit hello.txt unfulfilled-probe\n/diff\n/discard", "--no-save")
+    assert "recovered-proposal" in result, result
+    retry = next(d for d in seen if "No new changes were actually staged" in str(d["messages"]))
+    assert all(t["function"]["name"] not in ("cog_terminal", "cog_test", "cog_browser", "cog_delegate")
+               for t in retry["tools"]), "Retry gained access"
+    print("Structured two-file proposals and automatic file-only retry passed.")
     project = Path(temp) / "Other Project"
     project.mkdir()
     (project / "other.txt").write_text("hello")

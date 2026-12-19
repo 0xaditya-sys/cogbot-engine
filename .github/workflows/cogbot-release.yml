@@ -1,7 +1,7 @@
 name: Cogbot release
 on:
   push:
-    branches: [main, cogbot-v0.6]
+    branches: [main, cogbot-v0.7]
     paths:
       - 'cogbot/release/**'
       - 'cogbot/manage.py'
@@ -101,7 +101,7 @@ jobs:
         run: |
           cp "$SIGNATURE" release-out/provenance.jsonl
           gh release create "$TAG" release-out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
-            --title "Cogbot Engine $TAG" --notes "Full Hermes CLI, focused edits, setup and version management. [Installation guide](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/cogbot/README.md) · [Benchmarks](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/cogbot/BENCHMARKS.md). Includes SHA-256 checksums and signed build provenance."
+            --title "Cogbot Engine $TAG" --notes "Full Hermes CLI with structured multi-file proposals, dependency analysis and test-driven corrections. [Installation guide](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/cogbot/README.md) · [Benchmarks](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/cogbot/BENCHMARKS.md). Includes SHA-256 checksums and signed build provenance."
   public-install:
     needs: [publish, build]
     runs-on: ${{ matrix.os }}
