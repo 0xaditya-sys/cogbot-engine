@@ -121,10 +121,44 @@ RETRY = (
 )
 
 
+EDIT_LIST = re.compile(
+    r"(?:^|[.;,]\s*|\b(?:and|then)\s+)(?:please\s+)?(?:edit|modify|update|change|refactor|create)\s+",
+    re.I)
+SEPARATOR = re.compile(r"\s*(?:,\s*(?:and\s+)?|(?:and|&)\s+)", re.I)
+
+
+def explicit_targets(task):
+    """Bind only consecutive filenames after an edit verb. Ignore contextual references."""
+    result = []
+    for hit in EDIT_LIST.finditer(task):
+        pos = hit.end()
+        while True:
+            path = PATH.match(task, pos)
+            if not path:
+                break
+            result.append(path[1].removeprefix("./"))
+            separator = SEPARATOR.match(task, path.end())
+            if not separator:
+                break
+            pos = separator.end()
+    return tuple(dict.fromkeys(result))
+
+
 def required_paths(task, paths):
-    if len(paths) != 2:
+    return tuple(p for p in explicit_targets(task) if p in paths)
+
+
+def transaction_paths(work, goal):
+    """Constrain an autonomous batch only when all named source fits in the prompt."""
+    from .dependencies import test_path
+    paths = explicit_targets(goal)
+    if (not requested(goal) or not 2 <= len(paths) <= 4 or
+            re.search(r"(?i)\b(create|rename|delete|new file|tests?|coverage)\b", goal)):
         return ()
-    pair = re.escape(paths[0]) + r"\s+(?:and|&)\s+" + re.escape(paths[1])
-    if re.match(r"^\s*(?:please\s+)?(?:edit|update|modify|change|refactor)\s+" + pair, task, re.I):
-        return paths
-    return ()
+    if set(PATH.findall(goal)) - set(paths):
+        return ()
+    if any(p not in work.base or test_path(p) for p in paths):
+        return ()
+    if sum(len(p) + len(work.edits.get(p, work.base[p])) for p in paths) > 6000:
+        return ()
+    return paths

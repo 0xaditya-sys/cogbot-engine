@@ -1,5 +1,6 @@
 """End-to-end /auto smoke check. Separate from the frozen 50-ticket comparison."""
 import json
+import os
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -19,6 +20,48 @@ for n, a, b in [(-8,0,0),(0,0,0),(1,3,13),(23,69,79)]:
 """
 
 
+SCENARIO = os.getenv("SCENARIO", "pricing")
+SOURCES = {
+    "pricing.py": "def charge(n):\n    return n * 2\n",
+    "store.py": "import pricing\ndef quote(n):\n    return pricing.charge(n)\n",
+}
+EXTRA = ""
+if SCENARIO == "stock":
+    SOURCES = {
+        "stock.py": "def available(units, reserved):\n    return units\n",
+        "cart.py": "from stock import available\ndef pack(units, reserved):\n    return available(units, reserved)\n",
+        "label.py": "from cart import pack\ndef label(units, reserved):\n    return str(pack(units, reserved))\n",
+    }
+    GOAL = ("Update stock.py so available subtracts reservations and never returns a negative quantity. "
+            "Update cart.py so pack uses available to count complete boxes of four units. "
+            "Update label.py so label calls pack and returns 'empty' for zero boxes or 'boxes=<count>' otherwise.")
+    CHECK = """from stock import available
+from cart import pack
+from label import label
+for n,r,a,p,l in [(2,5,0,0,"empty"), (10,1,9,2,"boxes=2"), (4,0,4,1,"boxes=1")]:
+    assert available(n,r) == a, ("available",n,r,available(n,r),a)
+    assert pack(n,r) == p, ("pack",n,r,pack(n,r),p)
+    assert label(n,r) == l, ("label",n,r,label(n,r),l)
+"""
+    EXTRA = """from stock import available
+from cart import pack
+from label import label
+for n in range(25):
+    for r in range(15):
+        a=max(0,n-r)
+        assert available(n,r)==a
+        assert pack(n,r)==a//4
+        assert label(n,r)==("boxes="+str(a//4) if a>=4 else "empty")
+import stock, cart, label as view
+stock.available=cart.available=lambda *a,**kw: 40
+assert pack(1,0)==10
+cart.pack=view.pack=lambda *a,**kw: 7
+assert label(1,0)=="boxes=7"
+"""
+elif SCENARIO != "pricing":
+    raise ValueError("Unknown scenario")
+
+
 def evaluate():
     sys.path.insert(0, str(ROOT))
     from cogbot import jobs, runner
@@ -27,8 +70,8 @@ def evaluate():
 
     with tempfile.TemporaryDirectory() as folder:
         project = Path(folder)
-        (project/"pricing.py").write_text("def charge(n):\n    return n * 2\n")
-        (project/"store.py").write_text("import pricing\ndef quote(n):\n    return pricing.charge(n)\n")
+        for name, source in SOURCES.items():
+            (project / name).write_text(source)
         opts = SimpleNamespace(repo=project, include_untracked=False, runtime="hermes", mode="code",
                                provider="ollama", model="cogbench", port=11434, steps=7, access="files",
                                test=["python", "-B", "-c", CHECK], keys=Keys(), no_save=False)
@@ -50,7 +93,11 @@ def evaluate():
         code, _ = runner.execute(chat.work, opts.test, approved=True)
         assert state["test"] == code or (not chat.work.edits and state["test"] is None)
         assert state["status"] != "ready" or (code == 0 and all(r["met"] for r in state["review"]))
-        print("AUTONOMY", json.dumps(dict(status=state["status"], passed=code == 0,
+        extra_ok = None
+        if EXTRA:
+            extra_ok = runner.execute(chat.work, ["python", "-B", "-c", EXTRA], approved=True)[0] == 0
+        print("AUTONOMY", json.dumps(dict(scenario=SCENARIO, status=state["status"], passed=code == 0,
+              held_out=extra_ok,
               files=sorted(state["edits"]), steps=len(state["plan"]), rounds=state["checks"],
               supported=sum(r["met"] for r in state["review"]), requirements=len(state["requirements"]))))
 

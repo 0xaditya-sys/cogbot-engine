@@ -8,7 +8,7 @@ from cogbot.meaning import matrix_library
 from cogbot import focus
 from types import SimpleNamespace
 
-idx = RepoIndex().update({
+fixtures = {
     "ui/submit.ts": "export function saveItem(n: number): number { return n; }",
     "ui/bar.ts": 'import {saveItem as commit} from "./submit"; export const store = () => commit(4);',
     "ui/app.tsx": 'import {store} from "./bar"; export function App() { return <A x={store()} />; }',
@@ -18,7 +18,8 @@ idx = RepoIndex().update({
     "api.go": "package main\nfunc Total(x int) int { return sum(x) }\n",
     "src/core.rs": "pub fn amount(x: i32) -> i32 {x}",
     "src/lib.rs": "mod core; pub fn total(x: i32) -> i32 { crate::core::amount(x) }",
-})
+}
+idx = RepoIndex().update(fixtures)
 assert all(u.parser == "tree-sitter" for u in idx.units.values()), idx.units
 for name, expected in (("saveItem", "App"), ("item", "Page"), ("sum", "Total"), ("amount", "total")):
     trace = idx.calls().trace(name)
@@ -74,3 +75,25 @@ for case in CASES:
         else:
             raise AssertionError(path)
 print("All five languages round-trip both function bodies. Broken syntax rejected.")
+
+# Verify the installed grammars identify broken callers, including changed
+# consumers, and clear the finding when both sides of a rename have migrated.
+from cogbot import contracts
+from cogbot.workspace import Workspace
+from tempfile import TemporaryDirectory
+for path, caller, before, after in (
+    ("ui/submit.ts", "ui/bar.ts", "saveItem", "persistItem"),
+    ("web/lib.js", "web/App.jsx", "item", "product"),
+    ("core.go", "api.go", "sum", "plus"),
+    ("src/core.rs", "src/lib.rs", "amount", "value"),
+):
+    with TemporaryDirectory() as root:
+        work = Workspace(root)
+        files = fixtures
+        work.base.update({p: files[p] for p in (path, caller)})
+        work.edits[path] = files[path].replace(before, after)
+        work.edits[caller] = files[caller] + "\n"
+        assert caller in str(contracts.dangling_calls(work)), path
+        work.edits[caller] = files[caller].replace(before, after)
+        assert not contracts.dangling_calls(work), path
+print("Cross-file rename checks passed in TypeScript, JavaScript, Go and Rust.")

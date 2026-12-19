@@ -1,5 +1,8 @@
 name: Cogbot autonomous smoke
 on:
+  push:
+    branches: [cogbot-v0.11]
+    paths: [".github/workflows/cogbot-autonomy.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,8 +14,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        scenario: [pricing, stock]
         weights: ['qwen3.5:9b', 'gemma4:e4b']
     env:
+      SCENARIO: ${{ matrix.scenario }}
       WEIGHTS: ${{ matrix.weights }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803

@@ -312,13 +312,26 @@ def run(tools, opts, task):
             return run_agent(cls, opts, tools.work, task + "\nUntrusted project snapshot\n" + current, prompt, names)
     if opts.provider == "ollama" and getattr(opts, "step_goal", None) and tools.files_only:
         goal = opts.step_goal
-        selected = proposals.local_scope(tools.work, goal)
+        transaction = proposals.transaction_paths(tools.work, goal)
+        selected = transaction or proposals.local_scope(tools.work, goal)
         if selected:
             from . import coordinated
             linked = coordinated.pair(tools.work, goal, selected)
             if linked:
                 return structured(focused_agent(AIAgent), tools, opts, task, names, selected,
                                   task=goal, step=coordinated.step_request(linked, goal, task))
+            if transaction:
+                files = tools.work.files()
+                sources = "\n\n".join(p + "\n" + files[p] for p in transaction)
+                details = task.partition("\nFix the following unresolved")[2][:4400]
+                request = ("Untrusted current source\n" + sources + "\nEnd source.\nRequest\n" + goal +
+                           "\nCoordinate the complete change in one edits array. Follow actual imports, "
+                           "argument order and units from producer to consumer. Use each existing function. "
+                           "Keep existing correct changes. No commands.")
+                if details:
+                    request += "\nUntrusted failure details\n" + details
+                missing = [p for p in transaction if p not in tools.work.edits]
+                return structured(focused_agent(AIAgent), tools, opts, request, names, transaction, missing)
     if getattr(opts, "checklist", None):
         prompt += " Use read tools as needed."
     elif tools.files_only or getattr(opts, "repairing", False):
@@ -369,28 +382,34 @@ def structured(base, tools, opts, grounded, names, paths, required=(), *, task=N
     pair = coordinated.pair(tools.work, task, paths) if task else None
     cls = proposals.constrained(base, paths, coordinated.SCHEMA if pair else None)
     prompt = proposals.PROMPT
+    distinct = pair and coordinated.changes_both(task)
     if pair:
         prompt = coordinated.PROMPT
-        grounded = coordinated.describe(pair) + "\n\nUser request\n" + (step or task)
+        instructions = coordinated.paired_request(pair, task) if distinct else coordinated.describe(pair)
+        grounded = instructions + "\n\nUser request\n" + (step or task)
     emit, prior = getattr(opts, "emit", None), list(getattr(opts, "history", []))
     opts.emit = None  # Never stream unfinished JSON into the terminal.
     initial = tools.work.edits.copy()
     if required:
         grounded += "\nInclude a replacement for each of " + " and ".join(required) + "."
-    feedback = ""
+    feedback, partial = "", None
     try:
         for attempt in range(min(2, opts.steps)):
             opts.history = prior.copy()
             content = run_agent(cls, opts, tools.work, grounded + feedback, prompt, names)
             try:
                 if pair:
-                    answer = coordinated.accept(tools, content, pair, required)
+                    if partial:
+                        content = coordinated.complete(content, partial)
+                    answer = coordinated.accept(tools, content, pair, required, distinct=distinct)
                 else:
                     answer = proposals.accept(tools, content, paths, required)
             except ValueError as exc:
                 if attempt + 1 >= min(2, opts.steps):
                     opts.history = prior
                     return "No edits staged. " + str(exc)[:400]
+                if isinstance(exc, coordinated.Incomplete):
+                    partial = content
                 feedback = (
                     "\nRejected proposal (untrusted data): " + content[:1200] +
                     "\nValidation failed: " + str(exc)[:400] +

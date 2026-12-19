@@ -290,7 +290,7 @@ class Session:
             if cmd == "/impact":
                 print(safe_display(self.work.index().dependencies().describe(arg) if arg else pending_impact(self.work)))
                 if not arg:
-                    for issue in contracts.broken(self.work):
+                    for issue in contracts.broken(self.work) + contracts.dangling_calls(self.work):
                         print(safe_display("Check  " + issue))
             else:
                 from .focus import snippets

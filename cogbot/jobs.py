@@ -122,6 +122,10 @@ def describe(state, brief=False):
     if brief:
         return line + "  " + " ".join(state["goal"].split())[:64]
     rows = [line, state["goal"], f"Verification rounds  {state.get('checks', 0)}"]
+    for item in state.get("rounds", []):
+        result = "untested" if item["test"] is None else f"test exit {item['test']}"
+        rows.append(f"  {item['proposal']}  {result}  {item['issues']} findings  "
+                    f"{len(item['supported'])}/{len(state['requirements'])} cited  " + ", ".join(item["files"]))
     for i, step in enumerate(state["plan"]):
         marker = "done" if i < state["cursor"] else "next" if i == state["cursor"] else "todo"
         rows.append(f"  {marker}  {step['action']}  {' '.join(step['files'])}\n        Check {step['check']}")
@@ -150,9 +154,19 @@ def run(work, opts, target, state):
         if cancel.exists() or time.monotonic() - start > 7200:
             raise KeyboardInterrupt
 
+    passing = None
+
     def persist():
-        save(target, state, opts)
-        print(safe_display(describe(state, True)), flush=True)
+        nonlocal passing
+        # Checkpoint one complete proposal. During speculative repairs prefer
+        # the last reviewed pass until a replacement has itself been reviewed.
+        record = state
+        if state["status"] == "repairing" and state["test"] == 0:
+            passing = {key: state[key] for key in ("edits", "issues", "test", "review")}
+        if passing and state["status"] in {"checking", "reviewing"}:
+            record = dict(state, **passing)
+        save(target, record, opts)
+        print(safe_display(describe(record, True)), flush=True)
 
     restore(work, opts, state)
     try:

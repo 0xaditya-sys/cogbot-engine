@@ -122,3 +122,56 @@ def broken(work):
         return sorted(issues(files) - issues(work.base))[:12]
     except (ValueError, RecursionError, SyntaxError):
         return ["Python call check inconclusive. Inspect changed signatures."]
+
+
+def dangling_calls(work):
+    """Find previously resolved cross-file calls left behind by a rename or removal.
+
+    Compare the caller's actual expression and import target on each snapshot.
+    Only trust parsed declarations, never a text search or an unrelated global name.
+    """
+    from . import syntax
+    from .links import Site
+    from pathlib import PurePosixPath
+
+    with work.lock:
+        idx = work.index()
+        removed = []
+        for path in sorted(work.edits):
+            if path not in work.base or PurePosixPath(path).suffix not in syntax.GRAMMARS:
+                continue
+            unit = idx.units[path]
+            if unit.parser != "tree-sitter":
+                continue
+            prior = syntax.parse(path, work.base[path], lambda _: ())
+            names = {s.name for s in unit.defs}
+            for old in prior.defs:
+                if old.kind in ("function_declaration", "function_item") and old.name not in names:
+                    removed.append(Site(path, old.name, old.first))
+        if not removed:
+            return []
+        references = set()
+        try:
+            idx.update(work.base)
+            calls, deps = idx.calls(), idx.dependencies()
+            for target in removed:
+                for source in {s.path for s in calls.sites[target] if s.path != target.path}:
+                    unit = idx.units[source]
+                    if unit.parser != "tree-sitter":
+                        continue
+                    for scope, expr, _ in unit.calls:
+                        if calls.resolve(deps, source, unit, scope, expr) == target:
+                            references.add((source, expr, target.path, target.name))
+        finally:
+            idx.update(work.files())
+        findings = []
+        calls, deps = idx.calls(), idx.dependencies()
+        for path, expr, origin, name in sorted(references):
+            unit = idx.units[path]
+            for scope, current, line in unit.calls:
+                if current == expr and calls.resolve(deps, path, unit, scope, expr) is None:
+                    findings.append(f"{path}:{line} still calls {expr} after removal of {origin}:{name}")
+                    break
+            if len(findings) >= 12:
+                break
+        return findings
