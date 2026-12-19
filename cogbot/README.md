@@ -4,7 +4,7 @@ Start a project conversation by typing `cogbot`. You can plan, ask follow-up que
 
 ## Install on Windows
 
-You need Git and Python 3.11–3.14. Use a stable Python installation outside a temporary virtual environment. The following installs the CLI just for your Windows account. The sparse checkout keeps the download small.
+You need Git and Python 3.11 or newer. Use a stable Python installation outside a temporary virtual environment. The following installs the CLI just for your Windows account. The sparse checkout keeps the download small.
 
 ```powershell
 git clone --depth 1 --filter=blob:none --sparse https://github.com/0xaditya-sys/cogbot-engine.git

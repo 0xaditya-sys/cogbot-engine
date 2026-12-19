@@ -151,6 +151,11 @@ class Chat(unittest.TestCase):
         self.chat.handle("/discard")
         self.assertFalse(self.chat.work.edits)
 
+    def test_powershell_pipeline(self):
+        with patch("builtins.input", side_effect=["\ufeff/model local sample-model", "/status", "/exit"]):
+            self.assertEqual(self.chat.run(), 0)
+        self.assertEqual(settings.load(), ("local", "sample-model", 1234))
+
     def test_model_picker(self):
         with patch.object(settings, "model_ids", return_value=["abc", "qwen-1", "qwen-2"]), \
              patch("builtins.input", return_value="2"):

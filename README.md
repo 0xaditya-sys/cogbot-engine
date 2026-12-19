@@ -6,7 +6,7 @@ A personal coding assistant for your terminal, built on Hermes. Run **`cogbot`**
 
 ### Quick install for PowerShell
 
-With Git and Python 3.11–3.14 installed, run the following once.
+With Git and Python 3.11 or newer installed, run the following once.
 
 ```powershell
 git clone --depth 1 --filter=blob:none --sparse https://github.com/0xaditya-sys/cogbot-engine.git

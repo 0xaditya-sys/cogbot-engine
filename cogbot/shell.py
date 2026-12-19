@@ -204,7 +204,9 @@ class Session:
                 line = input(paint(f"\n{self.opts.mode} > ", "1;36"))
                 while line.endswith("\\"):
                     line = line[:-1] + "\n" + input("     … ")
-                if line.strip() and self.handle(line.strip()):
+                # Windows PowerShell may prefix the first pipeline record with a UTF-8 BOM.
+                line = line.lstrip("\ufeff").strip()
+                if line and self.handle(line):
                     return 0
             except EOFError:
                 print("\nSession closed. Unsaved proposals discarded.")
