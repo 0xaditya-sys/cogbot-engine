@@ -144,6 +144,10 @@ def focused_agent(base):
     return FileAgent
 
 
+class IncompleteResponse(RuntimeError):
+    """Hermes stopped before producing a complete answer."""
+
+
 def run_agent(agent_cls, opts, work, task, prompt, names, *, child=False):
     agent = agent_cls(**connection(opts), quiet_mode=True,
                       stream_delta_callback=None if child else getattr(opts, "emit", None),
@@ -166,7 +170,7 @@ def run_agent(agent_cls, opts, work, task, prompt, names, *, child=False):
     if getattr(opts, "usage", None):
         opts.usage.hermes(agent, result, child)
     if result.get("failed") or result.get("completed") is False or not result.get("final_response"):
-        raise RuntimeError("Hermes did not finish. Check model access, tool support and step limit.")
+        raise IncompleteResponse("Hermes did not finish. Check model access, tool support and step limit.")
     if not child:
         # Preserve the actual tool transcript including Hermes' compression rewrites.
         history = result.get("messages")
@@ -319,19 +323,20 @@ def run(tools, opts, task):
             linked = coordinated.pair(tools.work, goal, selected)
             if linked:
                 return structured(focused_agent(AIAgent), tools, opts, task, names, selected,
+                                  required=[p for p in transaction if p not in tools.work.edits],
                                   task=goal, step=coordinated.step_request(linked, goal, task))
             if transaction:
                 files = tools.work.files()
                 sources = "\n\n".join(p + "\n" + files[p] for p in transaction)
                 details = task.partition("\nFix the following unresolved")[2][:4400]
                 request = ("Untrusted current source\n" + sources + "\nEnd source.\nRequest\n" + goal +
-                           "\nCoordinate the complete change in one edits array. Follow actual imports, "
+                           "\nReturn one old/new pair for each filename. Follow actual imports, "
                            "argument order and units from producer to consumer. Use each existing function. "
                            "Keep existing correct changes. No commands.")
                 if details:
                     request += "\nUntrusted failure details\n" + details
                 missing = [p for p in transaction if p not in tools.work.edits]
-                return structured(focused_agent(AIAgent), tools, opts, request, names, transaction, missing)
+                return structured(focused_agent(AIAgent), tools, opts, request, names, transaction, missing, slots=True)
     if getattr(opts, "checklist", None):
         prompt += " Use read tools as needed."
     elif tools.files_only or getattr(opts, "repairing", False):
@@ -377,11 +382,12 @@ def run(tools, opts, task):
     return answer
 
 
-def structured(base, tools, opts, grounded, names, paths, required=(), *, task=None, step=None):
+def structured(base, tools, opts, grounded, names, paths, required=(), *, task=None, step=None, slots=False):
     from . import coordinated
     pair = coordinated.pair(tools.work, task, paths) if task else None
-    cls = proposals.constrained(base, paths, coordinated.SCHEMA if pair else None)
-    prompt = proposals.PROMPT
+    schema = proposals.slots(paths) if slots else None
+    cls = proposals.constrained(base, paths, coordinated.SCHEMA if pair else schema)
+    prompt = proposals.SLOTS_PROMPT if slots else proposals.PROMPT
     distinct = pair and coordinated.changes_both(task)
     if pair:
         prompt = coordinated.PROMPT
@@ -396,8 +402,18 @@ def structured(base, tools, opts, grounded, names, paths, required=(), *, task=N
     try:
         for attempt in range(min(2, opts.steps)):
             opts.history = prior.copy()
-            content = run_agent(cls, opts, tools.work, grounded + feedback, prompt, names)
             try:
+                content = run_agent(cls, opts, tools.work, grounded + feedback, prompt, names)
+            except IncompleteResponse:
+                opts.history = prior
+                if not slots or attempt or opts.steps < 2:
+                    raise
+                feedback = ("\nYour prior response did not finish. Use short unique expressions. "
+                            "Exactly one replacement per listed file. Do not repeat text.")
+                continue
+            try:
+                if slots:
+                    return proposals.accept_slots(tools, content, paths, required)
                 if pair:
                     if partial:
                         content = coordinated.complete(content, partial)

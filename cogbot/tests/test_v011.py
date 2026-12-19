@@ -76,6 +76,54 @@ class MultiFile(unittest.TestCase):
         self.assertIn("a.py, b.py, c.py", str(autonomy.checks(self.work, request)))
         self.assertFalse(proposals.explicit_targets("Do not edit a.py. See b.py for context."))
 
+    def test_named_transaction_rejects_incomplete_edits(self):
+        self.work.base["page.py"] = "from view import display\nprint(display([]))"
+        goal = "Update formatter.py, view.py and page.py to display the updated message."
+        selected = proposals.transaction_paths(self.work, goal)
+        self.assertEqual(selected, ("formatter.py", "view.py", "page.py"))
+        edits = [dict(path="formatter.py", old="return words[0]", new=FIRST),
+                 dict(path="view.py", old="return formatter.joined(words)", new=SECOND),
+                 dict(path="page.py", old="display([])", new="display(['ok'])")]
+        with self.assertRaisesRegex(ValueError, "page.py"):
+            proposals.accept(self.tools, json.dumps(dict(edits=edits[:2])), selected, selected)
+        self.assertFalse(self.work.edits)
+        proposals.accept(self.tools, json.dumps(dict(edits=edits)), selected, selected)
+        self.assertEqual(set(self.work.edits), set(selected))
+        self.assertFalse(autonomy.checks(self.work, goal))
+
+    def test_fixed_slots_preserve_guardrails_and_retry_incomplete_response(self):
+        slots = {"formatter.py": dict(old="return words[0]", new=FIRST),
+                 "view.py": dict(old="return formatter.joined(words)", new=SECOND)}
+        attempts = [native.IncompleteResponse("repetition"), json.dumps(slots)]
+        with patch.object(native, "run_agent", side_effect=attempts) as model:
+            native.structured(object, self.tools, self.opts, GOAL, set(), self.paths, self.paths, slots=True)
+        self.assertEqual(model.call_count, 2)
+        self.assertIn("did not finish", model.call_args.args[3])
+        self.assertEqual(set(self.work.edits), set(self.paths))
+        self.assertEqual(set(proposals.slots(self.paths)["properties"]), set(self.paths))
+
+    def test_invalid_slots_never_leave_half_a_proposal(self):
+        base = {"formatter.py": dict(old="return words[0]", new=FIRST)}
+        for invalid in (json.dumps(base), json.dumps(dict(base, **{"view.py": dict(old="missing", new="x")})),
+                        json.dumps(dict(base, **{"view.py": dict(old="", new="")})),
+                        '{"view.py":{},"view.py":{}}', '{"formatter.py":false,"view.py":{}}'):
+            with self.assertRaises(ValueError):
+                proposals.accept_slots(self.tools, invalid, self.paths, self.paths)
+            self.assertFalse(self.work.edits)
+        self.opts.steps = 1
+        with patch.object(native, "run_agent", side_effect=native.IncompleteResponse()) as model:
+            with self.assertRaises(native.IncompleteResponse):
+                native.structured(object, self.tools, self.opts, GOAL, set(), self.paths, slots=True)
+            self.assertEqual(model.call_count, 1)
+
+    def test_transaction_scope_falls_back_for_uncertain_or_large_edits(self):
+        self.work.base["test_cost.py"] = "assert 1"
+        self.work.base["long.py"] = "x" * 6100
+        for request in ("Update formatter.py and unknown.py", "Update formatter.py and test_cost.py",
+                        "Update formatter.py and long.py", "Update formatter.py and view.py, see data.txt",
+                        "Update formatter.py and view.py and create page.py"):
+            self.assertFalse(proposals.transaction_paths(self.work, request))
+
     def test_three_file_plan_producer_first(self):
         self.work.base["page.py"] = "from view import display\nprint(display([]))"
         steps = [dict(ids=[i], action=path, files=[path], check="inspect")
