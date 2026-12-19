@@ -10,7 +10,8 @@ import re
 from pathlib import PurePosixPath
 from .index import declarations
 
-PATH = re.compile(r"(?<![\w./-])(?:\./)?([\w./-]+\.\w+)(?![\w/-])")
+# A numeric interval or decimal in a request must not disable symbol retrieval.
+PATH = re.compile(r"(?<![\w./-])(?!(?:-?\d+\.{1,2})+\d+(?![\w/-]|\.\w))(?:\./)?([\w./-]+\.\w+)(?![\w/-])")
 NAMES = re.compile(r"\b[a-zA-Z_]\w*(?:\.\w+)*\b")
 NODE = (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
 
@@ -231,10 +232,15 @@ def inferred(work, task, names):
             source = index.rows[path][0].splitlines()
             if not source:
                 continue
-            def relevance(i):
-                return len(set(meaning.words(source[i][:300])) & concepts)
-            line = max(range(min(500, len(source))), key=relevance)
-            chunks.append(excerpt(index, Site(path, "<match>", line+1), "Semantic candidate"))
+            options = index.relevant(path, task)
+            if options and concepts.intersection(meaning.words(options[0].name)):
+                site = Site(path, options[0].name, options[0].first)
+            else:
+                def relevance(i):
+                    return len(set(meaning.words(source[i][:300])) & concepts)
+                line = max(range(min(500, len(source))), key=relevance)
+                site = Site(path, "<match>", line+1)
+            chunks.append(excerpt(index, site, "Semantic candidate"))
         return "\n\n".join(chunks)[:3200]
     return "\n\n".join(excerpt(index, site, why) for site, why in
                          islice(evidence(index, primary), 8))[:5000]

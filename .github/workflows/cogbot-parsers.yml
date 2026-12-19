@@ -1,8 +1,5 @@
 name: Cogbot parsers
 on:
-  push:
-    branches: [cogbot-v0.8]
-    paths: ['.github/workflows/cogbot-parsers.yml']
   workflow_dispatch:
 permissions:
   contents: read

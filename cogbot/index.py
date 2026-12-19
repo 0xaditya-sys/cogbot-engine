@@ -89,11 +89,22 @@ class RepoIndex:
             self._calls = links.Calls(self.units, self.dependencies())
         return self._calls
 
+    def relevant(self, path, query):
+        """Rank by identifier first, then by matching concepts in the declaration body."""
+        terms = set(meaning.words(query[:600]))
+        source = self.rows[path][0].splitlines()
+        def score(item):
+            name = set(meaning.words(item.name))
+            start = item.first - 1
+            body = "\n".join(source[start:min(start+12, item.last)])[:750]
+            return (len(name & terms)*4 + len(set(meaning.words(body)) & terms), -item.first)
+        return sorted(self.units[path].defs, key=score, reverse=True)[:5]
+
     def find(self, query, limit=10):
         lines = []
         for path, score in self.semantic.rank(query, limit):
-            names = self.rows[path][1]
-            lines.append(f"{score:.2f}  {path}  " + ", ".join(f"{n}:{line}" for n,line in names[:5]))
+            names = self.relevant(path, query)
+            lines.append(f"{score:.2f}  {path}  " + ", ".join(f"{d.name}:{d.first}" for d in names))
         return "\n".join(lines)
 
     def overview(self, limit=16):

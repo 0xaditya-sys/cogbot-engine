@@ -1,4 +1,4 @@
-# Cogbot 0.7 · Hermes CLI
+# Cogbot 0.8 · Hermes CLI
 
 Start a project conversation by typing `cogbot`. You can plan, ask follow-up questions, propose changes, and inspect a diff without leaving PowerShell. Tools run locally. You decide which model receives prompts and tool results.
 
@@ -59,6 +59,27 @@ The status line shows the current mode, pending file count, context and estimate
 
 Unknown prices stay unpriced. Use `/rates INPUT OUTPUT` for a model-specific override in USD per million tokens. For example, `/rates 1 4` uses hypothetical rates of $1 for input and $4 for output for subsequent calls in this process. Use `/rates clear` to restore automatic estimates. The totals cover observed requests, including reported subagent usage. Separate vendor fees, auxiliary requests, retries and cache discounts can differ from these estimates. Check the provider invoice for billing.
 
+## Explore a repository offline
+
+These commands read the filtered project snapshot and pending edits. They make no inference requests.
+
+```text
+/map
+/find billing discounts
+/trace calculate_total
+/trace shop/cart.py:Cart.calculate_total
+/impact shop/cart.py
+/context Fix calculate_total for an empty cart
+```
+
+- `/map` ranks up to 16 files by direct importers and dependencies. Each row shows the parser used. Python uses its standard syntax tree. Full installations include Tree-sitter for JavaScript, JSX, TypeScript, TSX, Go and Rust. The installer verifies the wheels in [analysis.lock](analysis.lock) in a separate directory alongside the private interpreter. The portable runtime can fall back to declaration patterns.
+- `/find` searches identifiers, paths and source text, including comments. It groups common developer synonyms and weights distinctive words. With NumPy and enough candidates, it reranks up to 128 files using latent semantic indexing on a local term matrix. Scores are relative to one query. They are not probabilities. A small or unfamiliar vocabulary can miss synonyms. The first 24,576 characters per file feed the term counts, with additional weighting for indexed names.
+- `/trace` shows the definition, direct call sites and caller and callee chains up to three edges away. Use `path:symbol` to disambiguate names or qualify a method with its class. The graph covers local imports, common aliases, relative modules, basic JSON TypeScript path mappings, same-directory Go calls and simple Rust modules. Dynamic dispatch, shadowing, complex re-exports, generated code and build-specific aliases can lead to missing or inaccurate edges. Use `/lsp` to check an important reference.
+- `/impact` traces file imports independently from calls and identifies tests up to three hops away. Results are bounded. Importing a module does not establish that every function is used.
+- `/context` previews source selection. Exact definitions, nearby callers, callees and tests can be included automatically. A natural-language description can retrieve candidate excerpts when it contains no clear symbol. Verify the match before requesting a broad edit. Included excerpts are sent to the selected model on the actual turn.
+
+Both the main agent and read-only workers can use `cog_index` with a symbol, `map:`, `find:description` or `trace:symbol`. No extra server is required.
+
 ## From a task to a reviewed change
 
 Try this sequence in a trusted project. Substitute your own symbol name, project path and test command.
@@ -75,11 +96,11 @@ cogbot --test python -m unittest discover
 /apply
 ```
 
-The first two commands are offline. `/context` previews the selected source or index matches. The final prompt can include additional instructions, history, memory and tool output. An exact, unambiguous symbol can bring in its definition, a direct caller and a test. Explicit file selection uses bounded source excerpts from up to four paths. The index tracks local Python imports and relative JavaScript or TypeScript imports, including common package initializers and index files. The map is heuristic. Dynamic imports, aliases configured by a bundler and indirect callers may be missing. It is rebuilt in memory from the filtered snapshot, reusing parsed imports for unchanged files.
+The first two commands are offline. The final prompt can include additional instructions, history, memory and tool output. Explicit file selection uses bounded source excerpts from up to four named paths with related definitions when available.
 
 A model can propose up to 12 ordered replacements together with `cog_batch`. Cogbot rejects the whole batch if a match fails or a final Python file introduces a syntax error. Checks also cover conflicts in adjacent literal return branches, invalid constructors and some missing imports. They cannot prove correctness. Inspect the diff and run your project tests. These transactions cover in-memory proposals, while disk writes still take place one file at a time.
 
-For a direct edit to one or two named files, full Hermes with Ollama can request a JSON proposal constrained to those paths. This fast path needs a matching source excerpt and file-only access or a simple change without a configured test or language server. It keeps raw proposal JSON out of streaming output. A rejected batch can get one correction attempt with validation feedback. A successful single replacement can instead use that second local call to review the proposed source. If review fails or undoes the entire proposal, the first valid change remains available. Start with `--steps 1` to limit the structured path to a single request. Ordinary code-mode conversations can get one file-only follow-up when a direct edit request returns a description or code block without staging a change. It uses the remaining turn budget and may use additional billable tokens with a hosted provider. Use plan or review mode for read-only questions.
+For a direct edit to one or two named files, full Hermes with Ollama can request a JSON proposal constrained to those paths. A small snapshot of up to four files can also use structured proposals when the inferred excerpts cover all paths. This fast path needs a matching source excerpt and file-only access or a simple change without a configured test or language server. It keeps raw proposal JSON out of streaming output. A rejected batch can get one correction attempt with validation feedback. A successful single replacement can instead use that second local call to review the proposed source. If review fails or undoes the entire proposal, the first valid change remains available. Start with `--steps 1` to limit the structured path to a single request. Ordinary code-mode conversations can get one file-only follow-up when a direct edit request returns a description or code block without staging a change. It uses the remaining turn budget and may use additional billable tokens with a hosted provider. Use plan or review mode for read-only questions.
 
 ## Working across sessions
 
@@ -92,7 +113,7 @@ Responses stream as they arrive in both runtimes. Use `cogbot --no-stream` to di
 
 **Checkpoint privacy.** Cogbot saves up to 32 recent user/assistant pairs, the mode, model selection, and full text of pending proposals in plain JSON under `~/.cogbot/sessions` by project path. Sessions are limited to 4 MiB each. Raw tool transcripts, credentials and approvals have no fields in the checkpoint. Output and proposals can contain sensitive data. Secret detection is heuristic. A failed save leaves the previous checkpoint in place. Use `--no-save` for sensitive projects. Hermes logs, explicit project memory and provider retention are separate.
 
-The path and declaration index lives in memory for the command's lifetime. It covers readable files and pending changes. Common declarations such as Python functions, TypeScript exports and Rust functions are recognized heuristically. Up to 200 declarations per file and about 100,000 per project are indexed. Use literal search for other cases. Between turns without pending edits, Cogbot checks file metadata and reuses unchanged content. Use `/refresh` to force a full reread, including after replacing files with preserved timestamps.
+The path and declaration index lives in memory for the command's lifetime. It covers readable files and pending changes. The index tracks up to 512 definitions per parsed file (200 in heuristic mode) and 100,000 per project. It reuses parsed units for unchanged files, invalidating dependent call and search results on edits, discards and refreshes. Use literal search for other cases. Between turns without pending edits, Cogbot checks file metadata and reuses unchanged content. Use `/refresh` to force a full reread, including after replacing files with preserved timestamps.
 
 ### Model routes
 
@@ -126,7 +147,9 @@ Local providers require a model already running. For hosted models, use the prov
 | /models FILTER | Browse available model IDs for the current provider |
 | /ping | Test text inference without project data |
 | /plan, /review, /code | Set mode, optionally append a task on the same line |
-| /impact PATH, /context TASK | Inspect direct dependencies or source selection offline |
+| /map, /find DESCRIPTION | Inspect central files or search by concept |
+| /trace [PATH:]SYMBOL | Follow callers, call sites and callees |
+| /impact PATH, /context TASK | Inspect direct and indirect dependencies or selected source |
 | /solve TASK | Propose and test an implementation with bounded repairs |
 | /index [query] | Show index counts and find files or declarations |
 | /lsp | List supported language servers and query syntax |

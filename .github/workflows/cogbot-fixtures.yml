@@ -1,8 +1,5 @@
 name: Cogbot fixtures
 on:
-  push:
-    branches: [cogbot-v0.8]
-    paths: ['cogbot/bench/tickets.py', '.github/workflows/cogbot-fixtures.yml']
   workflow_dispatch:
 permissions:
   contents: read

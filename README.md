@@ -16,7 +16,7 @@ Open a project and type `cogbot`. Setup asks for your provider, model, optional 
 
 [Linux and macOS](cogbot/README.md#install-on-linux-macos-or-wsl) · [Benchmark results and limitations](cogbot/BENCHMARKS.md)
 
-Cogbot 0.7 stages related edits together, follows local imports, and can retry an unfulfilled change request. Use `/impact PATH` to inspect callers and tests or `/context TASK` to preview source selection. Type `/` to browse commands and press Ctrl+G to switch modes. Review proposed edits with `/diff` and continue later with `cogbot --resume`. Recent chat, proposed files and undo snapshots are stored locally in plain text. Use `--no-save` for memory-only checkpoints.
+Cogbot 0.8 can find code by concept and follow calls across files. Try `/find invoice calculation`, then `/trace calculate_total` using a symbol from your project. Use `/map` for an overview, `/impact PATH` for dependencies and `/context TASK` to preview source selection. Type `/` to browse commands and press Ctrl+G to switch modes. Review proposed edits with `/diff` and continue later with `cogbot --resume`. Recent chat, proposed files and undo snapshots are stored locally in plain text. Use `--no-save` for memory-only checkpoints.
 
 Commands and tests default to Docker. For a Python project, start Docker with Linux containers and run `docker pull python:3.12-slim` once. Start `cogbot --test python -m unittest discover` in the project and use `/solve TASK` to implement a change and check the result, or `/fix` to repair an existing failure. [Read the execution and approval details](cogbot/README.md#commands-and-test-repair).
 

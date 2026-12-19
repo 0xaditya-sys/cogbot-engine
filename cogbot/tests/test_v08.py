@@ -116,6 +116,13 @@ class Knowledge(unittest.TestCase):
             self.assertNotIn("redacted", text)
         self.assertFalse(self.idx.find("zzzxxyy"))
 
+    def test_semantic_declaration_after_long_preamble(self):
+        text = "def early(): pass\n" + "# ignore\n"*900 + "def send_email(): return 8"
+        self.work.base = {"lib.py": text}
+        self.assertIn("send_email:902", self.work.index().find("deliver mail"))
+        self.assertIn("return 8", focus.snippets(self.work, "deliver mail"))
+        self.assertNotIn("early", focus.snippets(self.work, "deliver mail"))
+
     def test_matrix_and_portable_rank(self):
         corpus = {f"invoice{n}.py": f"def bill{n}(): return 'customer invoice total {n}'" for n in range(6)}
         idx = RepoIndex().update(corpus | {"other.py": "def unrelated(): pass"})
@@ -139,6 +146,15 @@ class Knowledge(unittest.TestCase):
         self.work.base["c.py"] = "def unrelated(): pass"
         self.assertEqual(proposals.local_scope(self.work, "Fix total"), ())
         self.assertEqual(proposals.local_scope(self.work, "Fix ../total.py"), ())
+
+    def test_numeric_ranges_are_not_paths(self):
+        self.work.base = {"a.py": "def amount(x): return x", "b.py": "import a\ndef total(): return a.amount(1)"}
+        for number in ("0..100", "-5..5", "1.25", "0..1."):
+            prompt = "Fix total for " + number
+            self.assertIn("a.py", focus.snippets(self.work, prompt))
+            self.assertEqual(proposals.local_scope(self.work, prompt), ("a.py", "b.py"))
+        self.assertEqual(focus.PATH.findall("Edit 0.8.py and lib/1.0.ts"), ["0.8.py", "lib/1.0.ts"])
+        self.assertEqual(focus.snippets(self.work, "Fix total in ../outside.py"), "")
 
     def test_tools_read_only(self):
         for query, expected in (("trace:subtotal", "test_shop"), ("find:login", "session.py"),
