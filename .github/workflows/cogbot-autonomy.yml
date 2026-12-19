@@ -1,4 +1,4 @@
-name: Cogbot autonomous smoke
+name: Cogbot autonomous smoke rerun
 on:
   push:
     branches: [cogbot-v0.9]
