@@ -26,8 +26,8 @@ assert next(parse_stream(io.StringIO("export A='normal'"))).value=="normal"'''),
         "Preserve text defaults and do not change unrelated binary or XML types.",
         '''from requests.utils import get_encoding_from_headers as enc
 def f(m): return enc({"content-type":m})
-assert f("application/problem+json").lower()=="utf-8"
-assert f("Application/LD+JSON").lower()=="utf-8"
+assert (f("application/problem+json") or "").lower()=="utf-8"
+assert (f("Application/LD+JSON") or "").lower()=="utf-8"
 assert f("application/ld+json; charset=ascii")=="ascii"
 assert f("application/json")=="utf-8"
 assert f("text/plain")=="ISO-8859-1"
