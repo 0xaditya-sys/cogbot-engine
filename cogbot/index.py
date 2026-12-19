@@ -30,6 +30,7 @@ def declarations(text):
 
 class RepoIndex:
     def __init__(self):
+        self.view = None
         self.rows = {}
         self.graph = Graph()
         self.units = {}
@@ -40,6 +41,7 @@ class RepoIndex:
         self.changed = 0
 
     def update(self, files):
+        self.view = None
         self.changed = 0
         for path in self.rows.keys() - files.keys():
             self.remove(path)
@@ -70,6 +72,7 @@ class RepoIndex:
         return self
 
     def remove(self, path):
+        self.view = None
         self.graph.invalidate(path)
         self.units.pop(path)
         self._calls = None

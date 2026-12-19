@@ -1,7 +1,7 @@
 name: Cogbot CLI
 on:
   push:
-    branches: [main]
+    branches: [main, cogbot-v0.10]
     paths:
       - 'cogbot/**'
       - '.github/workflows/cogbot-cli.yml'
@@ -31,6 +31,8 @@ jobs:
         run: python cogbot/bench/report.py cogbot/bench/results-v0.9.jsonl
       - name: Verify call-chain retrieval and invalidation across 5000 files
         run: python -I cogbot/bench/retrieval.py
+      - name: Check warm retrieval across 20000 indexed files
+        run: python -I cogbot/bench/scale.py
       - name: Install per user and open a project from Windows PowerShell
         if: runner.os == 'Windows'
         shell: powershell

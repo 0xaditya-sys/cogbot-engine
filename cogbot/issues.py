@@ -27,7 +27,7 @@ def fetch(link):
     request = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json",
                                                    "User-Agent": "Cogbot-issue-preview"})
     try:
-        with urllib.request.build_opener(NoRedirect).open(request, timeout=12) as response:
+        with urllib.request.build_opener(NoRedirect()).open(request, timeout=12) as response:
             data = response.read(LIMIT + 1)
             if len(data) > LIMIT:
                 raise ValueError("GitHub response exceeds the preview limit.")

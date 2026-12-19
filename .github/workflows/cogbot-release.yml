@@ -1,7 +1,7 @@
 name: Cogbot release
 on:
   push:
-    branches: [main]
+    branches: [main, cogbot-v0.10]
     paths:
       - 'cogbot/release/**'
       - 'cogbot/manage.py'
@@ -101,7 +101,7 @@ jobs:
         run: |
           cp "$SIGNATURE" release-out/provenance.jsonl
           gh release create "$TAG" release-out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
-            --title "Cogbot Engine $TAG" --notes "Full Hermes CLI with resumable autonomous tasks, background workers, coordinated multi-file edits, requirement reviews and Docker verification. [Installation guide](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/cogbot/README.md) · [Benchmarks](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/cogbot/BENCHMARKS.md). Includes SHA-256 checksums and signed build provenance."
+            --title "Cogbot Engine $TAG" --notes "Full Hermes CLI with public GitHub issue previews, compiler-guided repair, line-specific verification and cached repository queries. [Installation guide](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/cogbot/README.md) · [Benchmarks](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/cogbot/BENCHMARKS.md). Includes SHA-256 checksums and signed build provenance."
   public-install:
     needs: [publish, build]
     runs-on: ${{ matrix.os }}
@@ -139,9 +139,9 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          irm https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.8.0/install.ps1 | iex
-          if ((cogbot version) -ne 'Cogbot 0.8.0') { throw 'Missing previous version' }
+          irm https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.9.0/install.ps1 | iex
+          if ((cogbot version) -ne 'Cogbot 0.9.0') { throw 'Missing previous version' }
           cogbot update
           if ($LASTEXITCODE -ne 0 -or (cogbot version) -ne "Cogbot $($env:EXPECTED.Substring(1))") { throw 'Update failed' }
           cogbot rollback
-          if ($LASTEXITCODE -ne 0 -or (cogbot version) -ne 'Cogbot 0.8.0') { throw 'Rollback failed' }
+          if ($LASTEXITCODE -ne 0 -or (cogbot version) -ne 'Cogbot 0.9.0') { throw 'Rollback failed' }

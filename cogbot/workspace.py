@@ -90,11 +90,33 @@ def project_files(directory, include_untracked=False):
     return directory, sorted(names), False
 
 
+class Snapshot(dict):
+    """Give an in-memory snapshot a new identity after every mutation."""
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.token = object()
+
+    def modifying(operation):
+        def apply(self, *args, **kwargs):
+            self.token = object()
+            return operation(self, *args, **kwargs)
+        return apply
+
+    __setitem__ = modifying(dict.__setitem__)
+    __delitem__ = modifying(dict.__delitem__)
+    __ior__ = modifying(dict.__ior__)
+    clear = modifying(dict.clear)
+    update = modifying(dict.update)
+    setdefault = modifying(dict.setdefault)
+    pop = modifying(dict.pop)
+    popitem = modifying(dict.popitem)
+
+
 class Workspace:
     def __init__(self, root, include_untracked=False, previous=None):
         self.root = Path(root).resolve(strict=True)
         self.lock = threading.RLock()
-        self.base, self.edits, self.alerts = {}, {}, []
+        self.base, self.edits, self.alerts = Snapshot(), {}, []
         self.sandbox, self.image = "docker", "python:3.12-slim"
         self.skipped = 0
         self.root, names, self.git = project_files(self.root, include_untracked)
@@ -140,7 +162,16 @@ class Workspace:
         return self.base | self.edits
 
     def index(self):
-        return self._index.update(self.files())
+        with self.lock:
+            idx = self._index
+            if isinstance(self.base, Snapshot):
+                if idx.view == (self.base.token, self.edits):
+                    idx.changed = 0
+                    return idx
+                idx.update(self.files())
+                idx.view = self.base.token, self.edits.copy()
+                return idx
+            return idx.update(self.files())
 
     def edit(self, path, old, new, *, whole=False):
         checked = checked_path(self.root, path)

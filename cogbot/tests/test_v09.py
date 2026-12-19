@@ -119,11 +119,25 @@ class TaskTests(unittest.TestCase):
         self.assertEqual(state["status"], "ready")
         self.assertNotIn("failed", target.read_text())
 
+    def test_missing_evidence_retries_read_only_on_green(self):
+        self.opts.test = ["python", "check.py"]
+        def model(tools, opts, prompt):
+            if prompt.startswith(autonomy.REVIEW) and "The previous review" not in prompt:
+                return "bad json"
+            return self.model(tools, opts, prompt)
+        with patch.object(engine, "portable", side_effect=model) as agent, patch.object(runner, "authorize"), \
+                patch.object(runner, "execute", return_value=(0, "ok")) as tests:
+            self.chat.handle("/auto " + GOAL)
+        self.assertEqual(tests.call_count, 1)
+        self.assertEqual(agent.call_count, 5)
+        self.assertEqual(agent.call_args.args[1].mode, "plan")
+        self.assertEqual(self.record()[1]["status"], "ready")
+
     def test_failure_preserves_best_passing_version(self):
         self.opts.test = ["python", "check.py"]
         def model(tools, opts, prompt):
             if prompt.startswith(autonomy.REVIEW):
-                return "bad json"
+                return json.dumps([dict(id=1, met=False, reason="Missing requested behavior")])
             if "return 2 * x" in prompt:
                 return "No edits"
             return self.model(tools, opts, prompt)

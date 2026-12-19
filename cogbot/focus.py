@@ -49,8 +49,9 @@ def python_spans(source, names):
 
 
 def snippets(work, task):
-    files = work.files()
-    explicit = [p for p in dict.fromkeys(PATH.findall(task[:4000])) if p in files]
+    paths = PATH.findall(task[:4000])
+    files = work.files() if paths else {}
+    explicit = [p for p in dict.fromkeys(paths) if p in files]
     names = list(dict.fromkeys(NAMES.findall(task[:4000])))
     chunks = []
     if not explicit:
