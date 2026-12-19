@@ -35,6 +35,7 @@ HELP = """
   /index [query]            Show indexed files and symbols
   /sessions  /resume [id]   List or reopen saved sessions in this project
   /new  /delete-session ID  Start fresh or delete a saved checkpoint
+  /issue OWNER/REPO#N       Preview a public issue and propose a local fix
   /auto TASK                Plan, implement, check and repair a proposal
   /background TASK          Start a detached local task
   /tasks  /task ID          List tasks or inspect requirements and evidence
@@ -178,8 +179,8 @@ class Session:
         repairing = getattr(opts, "repairing", False)
         tools = Tools(self.work, opts.mode, None if repairing else opts.test,
                       None if repairing else getattr(opts, "lsp", None))
-        if repairing:
-            tools.guard_tests = tuple(opts.test)
+        if repairing or getattr(opts, "issue", False):
+            tools.guard_tests = tuple(opts.test or ("<no-command>",))
             tools.restrict()
         output = Display()
         opts.emit = None if getattr(opts, "no_stream", False) else output
@@ -229,7 +230,10 @@ class Session:
             raise ValueError("Review pending edits with /apply or /discard before changing connections.")
         if cmd in ("/sessions", "/resume", "/delete-session") and getattr(opts, "no_save", False):
             raise ValueError("Session storage disabled by --no-save.")
-        if cmd in jobs.COMMANDS:
+        if cmd == "/issue":
+            from . import issues
+            issues.handle(self, arg)
+        elif cmd in jobs.COMMANDS:
             jobs.handle(self, cmd, arg)
         elif cmd == "/solve":
             runner.repair(self, "3", task=arg)

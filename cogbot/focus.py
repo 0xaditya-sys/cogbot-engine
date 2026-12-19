@@ -67,7 +67,8 @@ def snippets(work, task):
         if not spans and (len(source) <= 1800 or path.endswith("/__init__.py")):
             spans = [(1, len(lines))]
         for first, last in spans:
-            last = min(last, first + 55, len(lines))
+            # Include the executable body of long functions when it fits the character budget.
+            last = min(last, first + (150 if len(explicit) == 1 else 55), len(lines))
             if last >= first:
                 chunks.append(f"{path} lines {first}-{last}\n" + "\n".join(lines[first-1:last]))
     if explicit and not re.search(r"(?i)\bonly (?:edit|change|modify)\b",task):
@@ -76,7 +77,7 @@ def snippets(work, task):
         for site, why in islice(evidence(index, primary), 6):
             if site.path not in explicit:
                 chunks.append(excerpt(index, site, why))
-    return "\n\n".join(chunks)[:(4200 if len(explicit) <= 2 else 7600)]
+    return "\n\n".join(chunks)[:(4200 if len(explicit) == 2 else 7600)]
 
 
 def ground(work, task):
