@@ -1,17 +1,11 @@
 """Model-visible tools. All writes are proposals. Test shortcuts need a user-supplied command."""
 import json
-from pathlib import Path
-import os
 import subprocess
 import sys
-import tempfile
-import threading
-
+from . import lsp, ui
 from .patches import stage
-from .workspace import SECRET, safe_display
-
-
-PROMPT_LOCK = threading.Lock()
+from .runner import PROMPT_LOCK, run_test
+from .workspace import safe_display
 
 
 def schema(name, description, **fields):
@@ -36,35 +30,14 @@ def schemas(mode, test):
     return {s["name"]: s for s in result}
 
 
-def run_test(work, command):
-    """For trusted projects only. The copy prevents ordinary test writes to the original."""
-    with PROMPT_LOCK:
-        if not all(stream.isatty() for stream in (sys.stdin, sys.stdout, sys.stderr)):
-            raise ValueError("Test requires an interactive terminal.")
-        print(safe_display("Run on host in temporary copy: " + ascii(command)), file=sys.stderr)
-        if input("This executes project code with your OS permissions. Type run to allow: ") != "run":
-            raise ValueError("Test declined.")
-    env = {k: v for k, v in os.environ.items()
-           if k.upper() in {"PATH", "LANG", "SYSTEMROOT", "WINDIR", "PATHEXT", "COMSPEC"}}
-    with tempfile.TemporaryDirectory(prefix="cogbot-test-") as folder:
-        root = Path(folder)
-        env.update(HOME=folder, USERPROFILE=folder, TMPDIR=folder, TEMP=folder, TMP=folder)
-        for name, content in work.files().items():
-            path = root / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(content.encode())
-        with tempfile.TemporaryFile() as log:
-            result = subprocess.run(command, cwd=root, env=env, stdin=subprocess.DEVNULL,
-                                    stdout=log, stderr=subprocess.STDOUT, timeout=90, check=False)
-            log.seek(max(0, log.tell() - 8000))
-            output = log.read().decode(errors="replace")
-    return f"exit {result.returncode}\n" + ("[sensitive output withheld]" if SECRET.search(output) else output)
-
-
 class Tools:
-    def __init__(self, work, mode, test=None):
+    def __init__(self, work, mode, test=None, server=None):
         self.work = work
         self.schemas = schemas(mode, test)
+        self.server = server
+        if server:
+            self.schemas["cog_lsp"] = schema("cog_lsp", "Query symbols, hover, definition, references or diagnostics in a snapshot. Use 1-based line and column, both 1 for whole-file queries.",
+                                              action="string", path="string", line="integer", column="integer")
         self.test = test
         self.test_results = []
 
@@ -80,13 +53,15 @@ class Tools:
                             raise ValueError("Use a non-negative integer.")
                     elif not isinstance(v, str):
                         raise ValueError("Expected a string.")
-                print(safe_display(f"  · {name} {args.get('path', '')}"), file=sys.stderr)
+                ui.activity(name, args.get("path") or args.get("query", ""))
                 output = self.execute(name, **args)
                 return json.dumps({"result": output[:16000], "truncated": len(output) > 16000})
             except (ValueError, KeyError, OSError, subprocess.SubprocessError, EOFError) as exc:
                 return json.dumps({"error": str(exc)[:500]})
 
     def execute(self, name, **args):
+        if name == "cog_lsp":
+            return lsp.query(self.work, self.server, **args)
         if name == "cog_index":
             return self.work.index().search(args["query"]) or "No matches. Try cog_search."
         if name == "cog_patch":

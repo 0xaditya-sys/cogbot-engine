@@ -37,7 +37,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         raise RuntimeError("Refused provider redirect.")
 
 
-def exchange(base, key, path, body=None, *, claude=False, emit=None):
+def exchange(base, key, path, body=None, *, claude=False, emit=None, meter=None):
     headers = {"Content-Type": "application/json"}
     if claude:
         headers.update({"x-api-key": key, "anthropic-version": "2023-06-01"})
@@ -45,6 +45,8 @@ def exchange(base, key, path, body=None, *, claude=False, emit=None):
         headers["Authorization"] = "Bearer " + key
     if emit is not None:
         body = dict(body, stream=True)
+        if not claude:
+            body["stream_options"] = {"include_usage": True}
         headers["Accept"] = "text/event-stream, application/json"
     req = urllib.request.Request(base + path, None if body is None else json.dumps(body).encode(), headers)
     handlers = [NoRedirect()]
@@ -53,10 +55,13 @@ def exchange(base, key, path, body=None, *, claude=False, emit=None):
     try:
         with urllib.request.build_opener(*handlers).open(req, timeout=20 if body is None else 120) as response:
             if emit is not None and response.headers.get_content_type() == "text/event-stream":
-                return assemble(response, emit, claude)
-            data = json.loads(response.read(12_000_000))
+                data = assemble(response, emit, claude)
+            else:
+                data = json.loads(response.read(12_000_000))
             if not isinstance(data, dict) or data.get("error"):
                 raise RuntimeError("Provider returned an error. Check model and API access.")
+            if meter:
+                meter.portable(body, data)
             return data
     except urllib.error.HTTPError as exc:
         exc.close()
@@ -88,8 +93,8 @@ def valid_id(value):
             and value == value.strip() and not value.startswith(("sk-", "AIza", "ghp_", "github_pat_")))
 
 
-def request(base, key, body, emit=None):
-    data = exchange(base, key, "/chat/completions", body, emit=emit)
+def request(base, key, body, emit=None, meter=None):
+    data = exchange(base, key, "/chat/completions", body, emit=emit, meter=meter)
     try:
         choice = data["choices"][0]
         if choice.get("finish_reason") in ("length", "content_filter"):
@@ -99,12 +104,12 @@ def request(base, key, body, emit=None):
         raise RuntimeError("Malformed response. Choose a tool-capable chat model.") from None
 
 
-def claude_step(base, key, model, system, messages, schemas, emit=None):
+def claude_step(base, key, model, system, messages, schemas, emit=None, meter=None):
     body = {"model": model, "max_tokens": 8192, "system": system, "messages": messages}
     if schemas:
         body["tools"] = [dict(name=s["name"], description=s["description"],
                               input_schema=s["parameters"]) for s in schemas]
-    data = exchange(base, key, "/v1/messages", body, claude=True, emit=emit)
+    data = exchange(base, key, "/v1/messages", body, claude=True, emit=emit, meter=meter)
     blocks = data.get("content")
     if (data.get("stop_reason") in {"max_tokens", "refusal"} or not isinstance(blocks, list)
             or not all(isinstance(b, dict) for b in blocks)):
@@ -114,14 +119,14 @@ def claude_step(base, key, model, system, messages, schemas, emit=None):
     return {"role": "assistant", "content": blocks}, text, calls
 
 
-def probe(provider, port, model, keys):
+def probe(provider, port, model, keys, meter=None):
     """A minimal live inference, isolated from history and workspace tools."""
     base, key = route(provider, port, keys)
     messages = [{"role": "user", "content": "Reply with only OK."}]
     if provider == "anthropic":
-        _, text, _ = claude_step(base, key, model, "Answer briefly.", messages, [])
+        _, text, _ = claude_step(base, key, model, "Answer briefly.", messages, [], meter=meter)
     else:
-        reply = request(base, key, {"model": model, "messages": messages})
+        reply = request(base, key, {"model": model, "messages": messages}, meter=meter)
         text = reply.get("content") if isinstance(reply, dict) else None
     if not isinstance(text, str) or not text.strip():
         raise RuntimeError("No text returned. Check the selected model.")

@@ -1,7 +1,7 @@
 name: Cogbot CLI
 on:
   push:
-    branches: [main, cogbot-v0.4]
+    branches: [main, cogbot-v0.5]
     paths:
       - 'cogbot/**'
       - '.github/workflows/cogbot-cli.yml'
@@ -64,3 +64,12 @@ jobs:
           python -I cogbot/install.py
           export PATH="$HOME/.local/bin:$PATH"
           python cogbot/tests/installed.py
+      - name: Test Docker isolation, repair loop and clangd
+        if: runner.os == 'Linux'
+        run: |
+          if ! command -v clangd >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y clangd
+          fi
+          docker pull python:3.12-slim
+          python -I cogbot/tests/services.py

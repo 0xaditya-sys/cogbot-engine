@@ -8,6 +8,9 @@ import sys
 from . import __version__, engine, settings
 from .credentials import Keys
 from .shell import Session
+from .usage import Usage
+from .changes import Changes
+from .runner import IMAGE
 from .streaming import Display
 from .tools import Tools
 from .workspace import Workspace, safe_display
@@ -26,6 +29,9 @@ def main(argv=None):
     parser.add_argument("--no-stream", action="store_true", help="Print complete answers only.")
     parser.add_argument("--resume", nargs="?", const="latest", metavar="ID", help="Reopen a project chat.")
     parser.add_argument("--no-save", action="store_true", help="Disable Cogbot session storage for this run.")
+    parser.add_argument("--sandbox", choices=["docker", "host"], default="docker")
+    parser.add_argument("--image", default=IMAGE, help="Installed Linux Docker image with sh and tar.")
+    parser.add_argument("--plain", action="store_true", help="Use simple line-based input and output.")
     parser.add_argument("--steps", type=int, default=18)
     runtime = parser.add_mutually_exclusive_group()
     runtime.add_argument("--runtime", choices=["hermes", "portable"], default="hermes")
@@ -34,7 +40,10 @@ def main(argv=None):
     parser.add_argument("--test", nargs=argparse.REMAINDER, help="Last option. Test executable followed by arguments.")
     parser.add_argument("--include-untracked", action="store_true", help="Also read untracked, non-ignored files in Git projects.")
     opts = parser.parse_args(argv)
+    if opts.plain:
+        os.environ["COGBOT_PLAIN"] = "1"
     opts.keys = Keys()
+    opts.usage = Usage(opts)
     if opts.provider not in engine.PROVIDERS or opts.runtime not in ("hermes", "portable"):
         parser.error("Check provider and runtime settings.")
     if opts.provider == saved_provider:
@@ -66,6 +75,7 @@ def main(argv=None):
         return int(bool(work.alerts))
     if not opts.task or not opts.model:
         parser.error("Provide a task and select a model via /settings or --model.")
+    work.sandbox, work.image = opts.sandbox, opts.image
     tools = Tools(work, opts.mode, opts.test)
     run = engine.hermes if opts.runtime == "hermes" else engine.portable
     print(safe_display(f"{opts.runtime} · {opts.provider} · {opts.model}"), file=sys.stderr)
@@ -73,6 +83,7 @@ def main(argv=None):
     opts.emit = None if opts.no_stream else output
     answer = run(tools, opts, opts.task)
     output.finish(answer)
+    print(opts.usage.compact(), file=sys.stderr)
     if tools.test_results:
         snapshot, result = tools.test_results[-1]
         print(f"Latest test: {result}" + (" (before further edits)" if snapshot != work.edits else ""))
@@ -80,7 +91,7 @@ def main(argv=None):
         print("\nProposed changes")
         print(safe_display("".join(work.diff())), end="")
         if sys.stdin.isatty() and sys.stdout.isatty() and input("\nType apply to write this diff, or Enter to discard: ") == "apply":
-            print("Applied:", ", ".join(work.apply()))
+            print("Applied:", ", ".join(Changes(opts).apply(work)))
         else:
             print("Discarded. No files written.")
     return 0

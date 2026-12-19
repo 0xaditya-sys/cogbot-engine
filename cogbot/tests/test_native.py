@@ -78,6 +78,7 @@ class Native(unittest.TestCase):
             cls.assert_not_called()
 
     def test_terminal_approved_copy(self):
+        self.work.sandbox = "host"
         for stream in (sys.stdin, sys.stderr, sys.stdout):
             self.enterContext(patch.object(stream, "isatty", return_value=True))
         self.work.edit("example.txt", "original", "proposed")

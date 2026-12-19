@@ -1,11 +1,13 @@
 """Interactive coding session with reviewable edits and project checkpoints."""
-import os
 import subprocess
 import sys
 import time
 
 from . import __version__, engine, settings, sessions
 from .streaming import Display
+from . import ui, runner, changes, lsp
+from .ui import paint, show_diff
+from .usage import Usage
 from .providers import PROVIDERS, probe, valid_id
 from .tools import Tools
 from .workspace import Workspace, safe_display, SECRET
@@ -27,6 +29,15 @@ HELP = """
   /index [query]           Show indexed files and symbols
   /sessions  /resume [id]   List or reopen saved sessions in this project
   /new  /delete-session ID  Start fresh or delete a saved checkpoint
+  /fix [1-5]                Run tests, repair and retest in Docker
+  /sandbox                  Show command isolation and image
+  /git                      Inspect the current branch and files
+  /branch [name]            List branches or create and switch
+  /switch NAME              Switch to a local branch
+  /commit MESSAGE           Commit only the latest applied batch
+  /checkpoints  /undo       Inspect or undo the latest apply
+  /lsp                      Configure a trusted language server
+  /usage  /rates            Inspect tokens, context and USD estimates
   /check                    Run local checks without a model
   /diff  /apply  /discard   Review, approve or drop pending edits
   /status  /refresh         Inspect the session or refresh project files
@@ -35,22 +46,6 @@ HELP = """
   End a line with a backslash for multi-line input. Ctrl+C cancels a turn.
   Never type a key into chat. Use /key with only a provider name.
 """
-
-
-def paint(text, code):
-    if not sys.stdout.isatty() or "NO_COLOR" in os.environ or os.getenv("TERM") == "dumb":
-        return text
-    if os.name == "nt" and not (os.getenv("WT_SESSION") or os.getenv("TERM_PROGRAM")):
-        return text
-    return f"\033[{code}m{text}\033[0m"
-
-
-def show_diff(work):
-    if not work.edits:
-        print("No pending changes.")
-    for line in work.diff():
-        code = "32" if line.startswith("+") else "31" if line.startswith("-") else "36" if line.startswith("@") else "0"
-        print(paint(safe_display(line.rstrip("\n")), code))
 
 
 def choose(opts, provider, model, port):
@@ -74,6 +69,9 @@ def choose(opts, provider, model, port):
 class Session:
     def __init__(self, opts):
         self.opts = opts
+        opts.usage = Usage(opts)
+        self.changes = changes.Changes(opts)
+        self.branch = ""
         opts.history = []
         self.session_id = None
         self.messages = []
@@ -120,10 +118,23 @@ class Session:
             raise ValueError("Use /apply or /discard first.")
         self.work = Workspace(self.opts.repo, self.opts.include_untracked,
                               previous=None if force else self.work)
+        self.work.sandbox = getattr(self.opts, "sandbox", "docker")
+        self.work.image = getattr(self.opts, "image", runner.IMAGE)
         self.loaded = True
 
     def status(self):
         opts = self.opts
+        self.branch = changes.branch(self.work)
+        if ui.interactive():
+            print()
+            print("\n".join(ui.header(self, ui.width())))
+            print(paint(ui.fit(f"{len(self.work.base):,} files   ·   {self.work.skipped:,} excluded   ·   "
+                               + ("memory only" if getattr(opts, "no_save", False) else "local autosave"), ui.width()), ui.MUTED))
+            if opts.history or self.work.edits:
+                print(ui.footer(self))
+            if opts.model and PROVIDERS[opts.provider][1]:
+                print(paint("  Hosted model · project context can leave this device", ui.GOLD))
+            return
         scope = "folder" if not self.work.git else "Git + untracked" if opts.include_untracked else "Git tracked"
         print(paint(f"Cogbot  {__version__}", "1;36") + f"    {opts.runtime}  /  {opts.mode}")
         print("  Project  " + safe_display(str(self.work.root)))
@@ -151,7 +162,9 @@ class Session:
             self.refresh()
         self.loaded = False
         before = self.work.edits.copy()
-        tools = Tools(self.work, opts.mode, opts.test)
+        repairing = getattr(opts, "repairing", False)
+        tools = Tools(self.work, opts.mode, None if repairing else opts.test,
+                      None if repairing else getattr(opts, "lsp", None))
         output = Display()
         opts.emit = None if getattr(opts, "no_stream", False) else output
         start = time.monotonic()
@@ -176,7 +189,7 @@ class Session:
         if before != self.work.edits and self.work.edits:
             print()
             show_diff(self.work)
-        print(paint(f"  {time.monotonic()-start:.1f}s · {len(self.work.edits)} pending files", "2"))
+        print(paint(ui.fit(f"  {time.monotonic()-start:.1f}s  ·  " + ui.footer(self), ui.width()), ui.MUTED))
         if self.work.edits:
             print("  /diff to inspect · /apply to save · /discard to drop")
 
@@ -198,7 +211,19 @@ class Session:
             raise ValueError("Review pending edits with /apply or /discard before changing connections.")
         if cmd in ("/sessions", "/resume", "/delete-session") and getattr(opts, "no_save", False):
             raise ValueError("Session storage disabled by --no-save.")
-        if cmd == "/sessions":
+        if cmd == "/fix":
+            runner.repair(self, arg)
+        elif cmd == "/sandbox":
+            print(runner.describe(self.work, opts.test or ["no predefined test"]))
+        elif cmd == "/lsp":
+            lsp.command(self, arg)
+        elif cmd in ("/git", "/branch", "/switch", "/commit", "/undo", "/checkpoints"):
+            changes.command(self, cmd, arg)
+        elif cmd == "/usage":
+            print(safe_display(opts.usage.report()))
+        elif cmd == "/rates":
+            print(safe_display(opts.usage.configure(arg)))
+        elif cmd == "/sessions":
             print(safe_display(sessions.listing(self.work)))
         elif cmd == "/resume":
             self.resume(arg or "latest")
@@ -257,7 +282,7 @@ class Session:
             if not opts.model:
                 raise ValueError("Select a model with /settings.")
             start = time.monotonic()
-            probe(opts.provider, opts.port, opts.model, opts.keys)
+            probe(opts.provider, opts.port, opts.model, opts.keys, opts.usage)
             print(f"Connected to {opts.provider} / {opts.model} in {time.monotonic()-start:.1f}s.")
         elif cmd in ("/plan", "/review", "/code"):
             opts.mode = cmd[1:]
@@ -268,7 +293,7 @@ class Session:
         elif cmd == "/apply":
             show_diff(self.work)
             if self.work.edits and input("Type apply to save the displayed changes > ") == "apply":
-                print("Applied:", ", ".join(self.work.apply()))
+                print("Applied:", ", ".join(self.changes.apply(self.work)))
                 self.loaded = True
                 self.checkpoint()
         elif cmd == "/discard":
@@ -304,10 +329,14 @@ class Session:
         else:
             self.refresh()
         self.status()
-        print("  /settings for models and keys · /help for commands · /exit to leave")
+        composer = ui.Composer(self, HELP)
+        if composer.editor:
+            print(paint(ui.fit("/ commands    Ctrl+G mode    Alt+Enter newline    Ctrl+D exit", ui.width()), ui.MUTED))
+        else:
+            print("  /settings for models and keys · /help for commands · /exit to leave")
         while True:
             try:
-                line = input(paint(f"\n{self.opts.mode} > ", "1;36"))
+                line = composer.read()
                 while line.endswith("\\"):
                     line = line[:-1] + "\n" + input("     … ")
                 # Windows PowerShell may prefix the first pipeline record with a UTF-8 BOM.

@@ -95,6 +95,7 @@ class Workspace:
         self.root = Path(root).resolve(strict=True)
         self.lock = threading.RLock()
         self.base, self.edits, self.alerts = {}, {}, []
+        self.sandbox, self.image = "docker", "python:3.12-slim"
         self.skipped = 0
         self.root, names, self.git = project_files(self.root, include_untracked)
         if previous and previous.root != self.root:

@@ -104,8 +104,9 @@ with tempfile.TemporaryDirectory() as temp, ThreadingHTTPServer(("127.0.0.1", 0)
         print(result.stdout, flush=True)
         return result.stdout
 
-    first = chat("/remember Use short comments\n/skills cogbot-regression\ninspect-sample\n/plan follow-up")
+    first = chat("/rates 1 2\n/remember Use short comments\n/skills cogbot-regression\ninspect-sample\n/plan follow-up\n/usage")
     assert "Saved project memory" in first and "hermes  /  code" in first
+    assert "Usage this launch" in first and "calls" in first and " in " in first
     assert "Inspect related code" in first, first
     assert any("Use short comments" in str(d["messages"]) for d in seen), "Memory missing from prompt"
     assert any("unique-file-result" in str(d["messages"]) for d in seen), "Missing native tool result"

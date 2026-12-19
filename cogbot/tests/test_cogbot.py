@@ -126,6 +126,7 @@ class Fixture(unittest.TestCase):
                 engine.route("openai", 5000)
 
     def test_preapproved_command(self):
+        self.work.sandbox = "host"
         command = [sys.executable, "-c", "import os,calc; assert calc.add(2,3)==5; assert 'OPENAI_API_KEY' not in os.environ"]
         self.work.edit("calc.py", "a-b", "a+b")
         tools = Tools(self.work, "code", command)

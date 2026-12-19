@@ -44,12 +44,12 @@ def hermes(tools, opts, task):
     return run(tools, opts, task)
 
 
-def chat_step(endpoint, key, model, system, messages, schemas, emit=None):
+def chat_step(endpoint, key, model, system, messages, schemas, emit=None, meter=None):
     reply = request(endpoint, key, {
         "model": model,
         "messages": [{"role": "system", "content": system}, *messages],
         "tools": [{"type": "function", "function": s} for s in schemas],
-    }, emit=emit)
+    }, emit=emit, meter=meter)
     if not isinstance(reply, dict) or reply.get("role") != "assistant":
         raise ValueError("Expected an assistant response.")
     calls = []
@@ -70,7 +70,7 @@ def portable(tools, opts, task):
     step = claude_step if claude else chat_step
     for _ in range(opts.steps):
         reply, text, calls = step(endpoint, key, opts.model, instructions(opts.mode) + context(tools.work, task),
-                                  messages, list(tools.schemas.values()), getattr(opts, "emit", None))
+                                  messages, list(tools.schemas.values()), getattr(opts, "emit", None), getattr(opts, "usage", None))
         if not calls:
             if not isinstance(text, str) or not text.strip():
                 raise ValueError("Model returned no answer.")

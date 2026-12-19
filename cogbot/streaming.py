@@ -50,10 +50,14 @@ def events(response):
 
 def assemble(response, emit, claude):
     parts, tools, blocks, inputs = [], {}, {}, {}
+    usage = {}
     reason = None
     complete = False
     try:
         for event in events(response):
+            if event.get("type") == "message_start":
+                usage.update(event.get("message", {}).get("usage") or {})
+            usage.update(event.get("usage") or {})
             if claude:
                 kind = event.get("type")
                 idx = event.get("index")
@@ -98,12 +102,12 @@ def assemble(response, emit, claude):
                 raise RuntimeError("Incomplete Claude stream.")
             for idx, chunks in inputs.items():
                 blocks[idx]["input"] = json.loads("".join(chunks))
-            return {"stop_reason": reason, "content": [blocks[i] for i in sorted(blocks)]}
+            return {"usage": usage, "stop_reason": reason, "content": [blocks[i] for i in sorted(blocks)]}
         if reason not in ("stop", "tool_calls"):
             raise RuntimeError("Incomplete provider stream. Retry or use --no-stream.")
         reply = {"role": "assistant", "content": "".join(parts) or None}
         if tools:
             reply["tool_calls"] = [tools[i] for i in sorted(tools)]
-        return {"choices": [{"message": reply, "finish_reason": reason}]}
+        return {"usage": usage, "choices": [{"message": reply, "finish_reason": reason}]}
     except (AttributeError, TypeError, KeyError, ValueError) as exc:
         raise RuntimeError("Invalid provider stream.") from exc

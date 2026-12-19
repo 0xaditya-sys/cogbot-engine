@@ -1,0 +1,55 @@
+"""Live local infrastructure checks for the Linux CI runner."""
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+from types import SimpleNamespace
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from cogbot import lsp, runner, engine
+from cogbot.credentials import Keys
+from cogbot.shell import Session
+
+
+with tempfile.TemporaryDirectory() as project:
+    root = Path(project)
+    source = root / "calc.py"
+    source.write_text("def double(x): return x\n")
+    (root / "main.cpp").write_text("int doubleIt(int x) {return x * 2;}\nint main() {return doubleIt(2);}\n")
+    (root / "check.py").write_text("from calc import double\nassert double(4) == 8\n")
+    opts = SimpleNamespace(repo=root, include_untracked=False, keys=Keys(), mode="code", runtime="portable",
+                           provider="local", model="simulator", port=1234, steps=3, no_save=True,
+                           test=["python", "check.py"])
+    chat = Session(opts)
+    chat.refresh()
+    command = ["python", "-c", """import os, socket
+assert os.getuid() != 0 and os.listdir('/sys/class/net') == ['lo']
+assert not os.environ.get('GITHUB_TOKEN')
+assert not os.access('/usr', os.W_OK)
+open('created.txt','w').write('temporary')
+print('sandbox ok')"""]
+    code, result = runner.execute(chat.work, command, approved=True)
+    assert code == 0 and "sandbox ok" in result and not (root / "created.txt").exists(), result
+    print("Docker command ran as non-root, with loopback only and disposable storage.")
+
+    def model(tools, opts, task):
+        assert "AssertionError" in task and opts.repairing
+        assert "cog_test" not in tools.schemas and not tools.server
+        tools.work.edit("calc.py", "return x", "return x * 2")
+        return "Proposed fix."
+
+    with patch.object(runner, "authorize") as approval, patch.object(engine, "portable", side_effect=model) as agent:
+        chat.handle("/fix 2")
+        assert agent.call_count == 1 and approval.call_count == 1
+    assert "x * 2" not in source.read_text()
+    assert runner.execute(chat.work, opts.test, approved=True)[0] == 0
+    print("Failed test, proposed edit and Docker retest passed.")
+    binary = shutil.which("clangd")
+    assert binary
+    server = [binary, "--background-index=0"]
+    symbols = lsp.query(chat.work, server, "symbols", "main.cpp")
+    assert "doubleIt" in symbols, symbols
+    definition = lsp.query(chat.work, server, "definition", "main.cpp", 2, 23)
+    assert "main.cpp" in definition, definition
+    print("Live clangd symbol and definition lookup passed.")
