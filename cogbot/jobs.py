@@ -1,0 +1,298 @@
+"""Project-scoped task checkpoints. The worker never writes to the project."""
+from contextlib import contextmanager
+from copy import copy
+import json
+import os
+from pathlib import Path
+import secrets
+import subprocess
+import sys
+import tempfile
+import time
+from types import SimpleNamespace
+
+from . import autonomy, changes, runner, sessions, ui
+from .credentials import Keys
+from .focus import check_python
+from .providers import PROVIDERS
+from .syntax import check_syntax
+from .usage import Usage
+from .workspace import Workspace, safe_display
+
+COMMANDS = {"/auto", "/background", "/tasks", "/task", "/collect", "/continue", "/cancel", "/delete-task"}
+FINISHED = {"ready", "needs-review", "untested", "cancelled", "paused"}
+
+
+def directory(work):
+    base = sessions.folder(work)
+    return base.parent.parent / "tasks" / base.name
+
+
+def path(work, key):
+    if not sessions.ID.fullmatch(key):
+        raise ValueError("Use the 12-character ID from /tasks.")
+    return directory(work) / (key + ".json")
+
+
+@contextmanager
+def exclusive(target):
+    # The OS releases the lock on worker death. Never replace the lock inode.
+    with target.with_suffix(".lock").open("a+b") as lock:
+        lock.seek(0)
+        try:
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise ValueError("Task is running. Use /task or /cancel.") from None
+        yield
+
+
+def snapshot(work):
+    return [changes.revision(work), sessions.digest(json.dumps(
+        {p: sessions.digest(v) for p, v in work.base.items()}, sort_keys=True))]
+
+
+def settings(work, opts):
+    return [*sessions.connection(opts), opts.runtime, work.sandbox, work.image,
+            sessions.digest(json.dumps(opts.test or []))]
+
+
+def save(target, state, opts):
+    if sessions.sensitive(state, opts):
+        raise ValueError("Sensitive task blocked. Redact credentials first.")
+    data = json.dumps(state, ensure_ascii=False).encode()
+    if len(data) > sessions.LIMIT:
+        raise ValueError("Task exceeds the 4 MiB checkpoint limit.")
+    target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as f:
+        tmp = Path(f.name)
+    try:
+        tmp.write_bytes(data)
+        os.replace(tmp, target)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def load(target):
+    if target.is_symlink() or not target.is_file() or target.stat().st_size > sessions.LIMIT:
+        raise ValueError("Missing or oversized task.")
+    try:
+        state = json.loads(target.read_text(encoding="utf-8"))
+        if (state["project"] == target.parent.name and state["id"] == target.stem
+                and state["version"] == 1 and isinstance(state["edits"], dict)
+                and state["requirements"] == autonomy.requirements(state["goal"])
+                and isinstance(state["plan"], list) and len(state["plan"]) <= autonomy.MAX_STEPS
+                and 0 <= state["cursor"] <= len(state["plan"])
+                and all(k in state for k in ("status", "review", "test", "issues", "settings", "snapshot"))):
+            return state
+    except (TypeError, KeyError, ValueError, RecursionError):
+        pass
+    raise ValueError("Invalid task checkpoint.")
+
+
+def restore(work, opts, state):
+    if work.edits:
+        raise ValueError("Use /apply or /discard first.")
+    if state["settings"] != settings(work, opts):
+        raise ValueError("Reopen with the same model, runtime, project scope, image and test command.")
+    if state["snapshot"] != snapshot(work):
+        raise ValueError("Project or Git revision changed. Start a fresh task.")
+    if sessions.sensitive(state, opts):
+        raise ValueError("Sensitive checkpoint blocked.")
+    try:
+        for name, new in state["edits"].items():
+            if not isinstance(new, str) or (name in work.base and runner.protected(name, opts.test or ())):
+                raise ValueError("Invalid or protected task output.")
+            old = work.base.get(name, "")
+            work.edit(name, old, new, whole=True)
+            check_python(name, old, new)
+            check_syntax(name, old, new)
+    except BaseException:
+        work.edits.clear()
+        raise
+
+
+def describe(state, brief=False):
+    key = state["id"]
+    line = f"{key}  {state['status']}  {state['cursor']}/{len(state['plan'])} steps  {len(state['edits'])} files"
+    if brief:
+        return line + "  " + " ".join(state["goal"].split())[:64]
+    rows = [line, state["goal"]]
+    for i, step in enumerate(state["plan"]):
+        marker = "done" if i < state["cursor"] else "next" if i == state["cursor"] else "todo"
+        rows.append(f"  {marker}  {step['action']}  {' '.join(step['files'])}\n        Check {step['check']}")
+    for i, text in enumerate(state["requirements"], 1):
+        assessment = next((row for row in state["review"] if row["id"] == i), None)
+        status = "pending" if not assessment else "supported" if assessment["met"] else "unresolved"
+        rows.append(f"  {i}  {status}  {text}")
+        if assessment:
+            rows.append("     " + assessment["reason"])
+            if assessment["met"]:
+                rows.append(f"     {assessment['path']}  {assessment['evidence']}")
+    rows.extend(state["issues"])
+    rows.append("Tests not run." if state["test"] is None else f"Docker test exit {state['test']}.")
+    if state.get("error"):
+        rows.append(state["error"])
+    return "\n".join(rows)
+
+
+def run(work, opts, target, state):
+    cancel = target.with_suffix(".cancel")
+    start = time.monotonic()
+
+    def stop():
+        if cancel.exists() or time.monotonic() - start > 7200:
+            raise KeyboardInterrupt
+
+    def persist():
+        save(target, state, opts)
+        print(safe_display(describe(state, True)), flush=True)
+
+    restore(work, opts, state)
+    try:
+        state.pop("error", None)
+        autonomy.execute(work, opts, state, persist, stop)
+    except (Exception, KeyboardInterrupt) as exc:
+        # Resume from the last complete turn. Never serialize errors containing prompts or keys.
+        last = load(target)
+        last.update(status="cancelled" if isinstance(exc, KeyboardInterrupt) else "paused",
+                    error="Stopped at a checkpoint." if isinstance(exc, KeyboardInterrupt) else
+                    f"Worker stopped ({type(exc).__name__}). Check model, project and test settings before /continue.")
+        save(target, last, opts)
+        if isinstance(exc, KeyboardInterrupt):
+            return
+        raise
+
+
+def launch(work, opts, target):
+    # Pass only the chosen in-memory key through an anonymous pipe. No key in argv or task JSON.
+    args = {k: getattr(opts, k) for k in ("model", "port", "provider", "runtime", "include_untracked", "test", "steps")}
+    args.update(repo=str(work.root), image=work.image, key=opts.keys.session.get(opts.provider),
+                task_id=target.stem, checkpoint=sessions.digest(target.read_text(encoding="utf-8")))
+    entry = Path(sys.argv[0]).resolve()
+    if entry.suffix != ".pyz":
+        entry = Path(__file__).resolve().with_name("start.py")
+    cmd = [sys.executable, "-I", "-X", "utf8", str(entry), "--task-worker"]
+    if opts.runtime == "portable":
+        cmd.append("--lite")
+    flags = (dict(creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
+             if os.name == "nt" else dict(start_new_session=True))
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL, **flags)
+    with proc.stdin:
+        proc.stdin.write(json.dumps(args).encode())
+
+
+def worker():
+    opts = SimpleNamespace(**json.loads(sys.stdin.buffer.read(65536)))
+    opts.keys = Keys()
+    if opts.key:
+        opts.keys.set(opts.provider, opts.key)
+    del opts.key
+    opts.usage = Usage(opts)
+    work = Workspace(opts.repo, opts.include_untracked)
+    work.image = opts.image
+    target = path(work, opts.task_id)
+    with exclusive(target):
+        if sessions.digest(target.read_text(encoding="utf-8")) != opts.checkpoint:
+            raise ValueError("Task has already been resumed.")
+        try:
+            run(work, opts, target, load(target))
+        except Exception:
+            state = load(target)
+            if state["status"] == "queued":
+                state.update(status="paused", error="Project changed before the worker started. Check /task.")
+                save(target, state, opts)
+            raise
+
+
+def collect(session, state):
+    if state["status"] not in FINISHED or not state["edits"]:
+        raise ValueError("No completed proposal to collect. Use /task to inspect progress.")
+    session.refresh(force=True)
+    restore(session.work, session.opts, state)
+    summary = describe(state)
+    session.messages = (session.messages + [dict(role="user", content=state["goal"]),
+                                             dict(role="assistant", content=summary)])[-64:]
+    session.opts.history = session.messages.copy()
+    session.checkpoint()
+    ui.show_diff(session.work)
+    print("Pending human review. Use /impact, /apply or /discard.")
+
+
+def handle(session, cmd, arg):
+    opts, work = session.opts, session.work
+    if getattr(opts, "no_save", False):
+        raise ValueError("Durable tasks are disabled by --no-save.")
+    if cmd == "/tasks":
+        files = sorted(directory(work).glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+        if not files:
+            print("No tasks in this project.")
+        for target in files[:30]:
+            try:
+                print(safe_display(describe(load(target), True)))
+            except (ValueError, OSError):
+                print(safe_display(target.stem + "  unreadable"))
+        return
+    fresh = cmd in ("/auto", "/background")
+    target = path(work, secrets.token_hex(6) if fresh else arg)
+    if not fresh:
+        state = load(target)
+        if cmd == "/task":
+            print(safe_display(describe(state)))
+            return
+        if cmd == "/cancel":
+            if state["status"] not in FINISHED:
+                target.with_suffix(".cancel").touch()
+                print("Cancellation requested after the current model or test call.")
+            else:
+                print("Task has already stopped.")
+            return
+        if cmd == "/delete-task":
+            with exclusive(target):
+                if input("Type delete to remove this task and its proposal > ") == "delete":
+                    target.unlink()
+                    target.with_suffix(".cancel").unlink(missing_ok=True)
+            return
+    if opts.mode != "code" or not opts.model or work.edits:
+        raise ValueError("Use code mode with a selected model and no pending edits.")
+    if cmd == "/collect":
+        with exclusive(target):
+            state = load(target)
+            print(safe_display(describe(state)))
+            collect(session, state)
+        return
+    if work.sandbox != "docker":
+        raise ValueError("Autonomous tasks require the default Docker sandbox. Host tests are disabled.")
+    session.refresh(force=True)
+    work = copy(session.work)
+    work.edits = {}
+    if fresh:
+        state = dict(project=target.parent.name, id=target.stem, version=1, status="queued", goal=arg,
+                     requirements=autonomy.requirements(arg), settings=settings(work, opts), snapshot=snapshot(work),
+                     plan=[], cursor=0, review=[], test=None, issues=[], edits={})
+    if sessions.sensitive([state, opts.test or []], opts):
+        raise ValueError("Possible credential in task or command.")
+    if opts.test or PROVIDERS[opts.provider][1]:
+        details = runner.describe(work, opts.test) if opts.test else "No test command configured."
+        runner.authorize(f"{details}\n{opts.provider} / {opts.model} · up to 14 model turns of "
+                         f"{min(opts.steps,12)} steps and up to 4 Docker runs. Model usage may cost money. "
+                         "Selected source and test feedback go to this model. No automatic apply.", "auto")
+    if fresh:
+        save(target, state, opts)
+    print(f"Task {target.stem} · /task {target.stem} for details", flush=True)
+    if cmd == "/background":
+        launch(work, opts, target)
+        print(f"Use /collect {target.stem} when finished.")
+        return
+    with exclusive(target):
+        target.with_suffix(".cancel").unlink(missing_ok=True)
+        run(work, opts, target, load(target))
+        result = load(target)
+        print(safe_display(describe(result)))
+        if result["edits"] and result["status"] != "cancelled":
+            collect(session, result)

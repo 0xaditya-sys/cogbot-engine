@@ -347,7 +347,13 @@ def run(tools, opts, task):
 
 
 def structured(base, tools, opts, grounded, names, paths, required=(), *, task=None):
-    cls = proposals.constrained(base, paths)
+    from . import coordinated
+    pair = coordinated.pair(tools.work, task, paths) if task else None
+    cls = proposals.constrained(base, paths, coordinated.SCHEMA if pair else None)
+    prompt = proposals.PROMPT
+    if pair:
+        prompt = coordinated.PROMPT
+        grounded = coordinated.describe(pair) + "\n\nUser request\n" + task
     emit, prior = getattr(opts, "emit", None), list(getattr(opts, "history", []))
     opts.emit = None  # Never stream unfinished JSON into the terminal.
     initial = tools.work.edits.copy()
@@ -357,9 +363,12 @@ def structured(base, tools, opts, grounded, names, paths, required=(), *, task=N
     try:
         for attempt in range(min(2, opts.steps)):
             opts.history = prior.copy()
-            content = run_agent(cls, opts, tools.work, grounded + feedback, proposals.PROMPT, names)
+            content = run_agent(cls, opts, tools.work, grounded + feedback, prompt, names)
             try:
-                answer = proposals.accept(tools, content, paths, required)
+                if pair:
+                    answer = coordinated.accept(tools, content, pair, required)
+                else:
+                    answer = proposals.accept(tools, content, paths, required)
             except ValueError as exc:
                 if attempt + 1 >= min(2, opts.steps):
                     opts.history = prior
@@ -367,7 +376,7 @@ def structured(base, tools, opts, grounded, names, paths, required=(), *, task=N
                 feedback = (
                     "\nRejected proposal (untrusted data): " + content[:1200] +
                     "\nValidation failed: " + str(exc)[:400] +
-                    "\nStart again from the ORIGINAL excerpt. Use smaller unique anchors, one per site. "
+                    "\nStart again from the ORIGINAL excerpt. Follow the requested schema exactly. "
                     "Do not replace unrelated code. Escape control characters as source code. "
                     "Return the complete corrected set, not just a fix to your previous JSON.")
                 continue

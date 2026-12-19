@@ -3,6 +3,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import re
+import time
 import shutil
 import subprocess
 import tempfile
@@ -73,6 +75,18 @@ class Model(BaseHTTPRequestHandler):
                 "type":"function", "id":"call_recovered", "function": {
                     "name":"cog_edit", "arguments":json.dumps({
                         "path":"hello.txt", "old":"unique-file-result", "new":"recovered-proposal"})}}])
+        if messages[-1]["role"] == "user" and "task-worker-probe" in str(messages[-1]):
+            prompt = str(messages[-1])
+            if "Plan the implementation" in prompt:
+                reply["content"] = json.dumps([dict(ids=[1], action="Update greet", check="Returns 9", files=["main.py"])])
+            elif "Independently review" in prompt:
+                reply["content"] = json.dumps([dict(id=1, met=True, reason="Updated greet", path="main.py",
+                                                     evidence="def greet(): return 9")])
+            else:
+                reply.update(content=None, tool_calls=[{
+                    "type":"function", "id":"call_worker", "function": {
+                        "name":"cog_edit", "arguments":json.dumps({
+                            "path":"main.py", "old":"return 1", "new":"return 9"})}}])
         stream = bool(data.get("stream"))
         if stream and reply.get("tool_calls"):
             reply["tool_calls"][0]["index"] = 0
@@ -155,6 +169,25 @@ with tempfile.TemporaryDirectory() as temp, ThreadingHTTPServer(("127.0.0.1", 0)
     assert all(t["function"]["name"] not in ("cog_terminal", "cog_test", "cog_browser", "cog_delegate")
                for t in retry["tools"]), "Retry gained access"
     print("Structured two-file proposals and automatic file-only retry passed.")
+    seen.clear()
+    started = chat("/background Change greet to return 9 task-worker-probe")
+    task = re.search(r"Task ([0-9a-f]{12}) ", started)[1]
+    until = time.monotonic() + 120
+    while time.monotonic() < until:
+        time.sleep(1)
+        listing = chat("/tasks")
+        if task + "  untested" in listing:
+            break
+        assert "paused" not in listing, chat("/task " + task)
+    else:
+        raise AssertionError(chat("/task " + task))
+    shown = chat("/collect " + task + "\n/diff\n/discard")
+    assert "supported" in shown and "+def greet(): return 9" in shown, shown
+    assert (project/"main.py").read_text() == "def greet(): return 1\n"
+    assert any("Independently review" in str(d["messages"]) for d in seen)
+    assert all(not {"cog_terminal", "cog_test", "cog_delegate", "cog_browser"} &
+               {t["function"]["name"] for t in d.get("tools", [])} for d in seen)
+    print("Detached full Hermes worker, persisted checklist and re-opened proposal passed.")
     project = Path(temp) / "Other Project"
     project.mkdir()
     (project / "other.txt").write_text("hello")

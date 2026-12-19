@@ -128,6 +128,9 @@ def main(argv=None):
 
 def entry():
     try:
+        if sys.argv[1:] in (["--task-worker"], ["--task-worker", "--lite"]):
+            from .jobs import worker
+            return worker()
         sys.exit(main())
     except (KeyboardInterrupt, EOFError):
         sys.exit(130)

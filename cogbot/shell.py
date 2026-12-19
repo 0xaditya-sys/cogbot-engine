@@ -6,7 +6,7 @@ import time
 from . import __version__, engine, settings, sessions
 from .streaming import Display
 from .index import pending_impact
-from . import ui, runner, changes, lsp
+from . import ui, runner, changes, lsp, jobs, contracts
 from .ui import paint, show_diff
 from .usage import Usage
 from .providers import PROVIDERS, probe, valid_id
@@ -35,6 +35,12 @@ HELP = """
   /index [query]            Show indexed files and symbols
   /sessions  /resume [id]   List or reopen saved sessions in this project
   /new  /delete-session ID  Start fresh or delete a saved checkpoint
+  /auto TASK                Plan, implement, check and repair a proposal
+  /background TASK          Start a detached local task
+  /tasks  /task ID          List tasks or inspect requirements and evidence
+  /cancel ID  /continue ID  Stop or resume from a completed turn
+  /collect ID               Bring a proposal into this session for review
+  /delete-task ID           Remove a stopped task and its saved proposal
   /solve TASK               Implement, verify and repair in Docker
   /fix [1-5]                Run tests, repair and retest in Docker
   /sandbox                  Show command isolation and image
@@ -223,7 +229,9 @@ class Session:
             raise ValueError("Review pending edits with /apply or /discard before changing connections.")
         if cmd in ("/sessions", "/resume", "/delete-session") and getattr(opts, "no_save", False):
             raise ValueError("Session storage disabled by --no-save.")
-        if cmd == "/solve":
+        if cmd in jobs.COMMANDS:
+            jobs.handle(self, cmd, arg)
+        elif cmd == "/solve":
             runner.repair(self, "3", task=arg)
         elif cmd == "/fix":
             runner.repair(self, arg)
@@ -277,6 +285,9 @@ class Session:
                 self.refresh()
             if cmd == "/impact":
                 print(safe_display(self.work.index().dependencies().describe(arg) if arg else pending_impact(self.work)))
+                if not arg:
+                    for issue in contracts.broken(self.work):
+                        print(safe_display("Check  " + issue))
             else:
                 from .focus import snippets
                 from .index import context

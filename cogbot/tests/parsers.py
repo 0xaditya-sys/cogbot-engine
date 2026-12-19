@@ -42,3 +42,27 @@ for case in CASES:
         missed.append(case.name)
 print(f"Cross-file context located both layers for {len(CASES)-len(missed)}/{len(CASES)} prompts.")
 assert not missed, missed
+
+from cogbot import coordinated
+from cogbot.syntax import check_syntax
+
+for case in CASES:
+    files = project(case)
+    idx = RepoIndex().update(files)
+    work = SimpleNamespace(files=lambda: files, index=lambda: idx)
+    pair = coordinated.pair(work, case.prompt, tuple(files))
+    assert pair, case.name
+    for fn in pair:
+        body = fn.source[len(fn.header):].strip()
+        if case.ext != "py":
+            body = body[:-1].strip()
+        assert fn.replacement(body) == fn.source, fn
+    if case.ext != "py":
+        path = next(iter(files))
+        try:
+            check_syntax(path, files[path], files[path] + "\n{((")
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(path)
+print("All five languages round-trip both function bodies. Broken syntax rejected.")

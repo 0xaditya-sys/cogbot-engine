@@ -56,7 +56,7 @@ def local_scope(work, task):
     return paths
 
 
-def constrained(base, paths):
+def constrained(base, paths, schema=None):
     """Use Hermes' normal session, memory, accounting and transport with an Ollama JSON schema."""
     class EditAgent(base):
         def _build_api_kwargs(self, api_messages, tools_for_api=None):
@@ -64,7 +64,7 @@ def constrained(base, paths):
             for key in ("tools", "tool_choice", "parallel_tool_calls"):
                 kwargs.pop(key, None)
             kwargs["response_format"] = {"type": "json_schema", "json_schema": {
-                "name": "proposal", "strict": True, "schema": parameters(paths)}}
+                "name": "proposal", "strict": True, "schema": schema or parameters(paths)}}
             kwargs["reasoning_effort"] = "none"
             return kwargs
     return EditAgent

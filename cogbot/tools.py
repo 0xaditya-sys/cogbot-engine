@@ -4,6 +4,7 @@ import subprocess
 import sys
 from . import lsp, ui
 from .focus import check_python, validate_imports
+from .syntax import check_syntax
 from .proposals import parameters, stage_batch
 from .patches import stage
 from .runner import PROMPT_LOCK, protected, run_test
@@ -86,6 +87,7 @@ class Tools:
                             old = before.get(path, self.work.base.get(path))
                             if old != new:
                                 check_python(path, old, new)
+                                check_syntax(path, old, new)
                                 if name == "cog_batch":
                                     validate_imports(path, old, new)
                     except BaseException:

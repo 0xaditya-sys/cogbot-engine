@@ -211,29 +211,68 @@ class Workspace:
         return path
 
     def apply(self):
-        # Check every precondition before the first write, then again per file.
+        # Prepare same-volume replacements and recovery copies before publishing any path.
         for name in self.edits:
             self.validate(name)
-        written = []
+        pending, backups, written, temps, folders = {}, {}, [], [], []
+
+        def stage(path, content, mode):
+            with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as fp:
+                tmp = Path(fp.name)
+                temps.append(tmp)
+                fp.write(content.encode())
+            if mode is not None:
+                tmp.chmod(mode)
+            return tmp
+
         try:
             for name, content in self.edits.items():
                 path = self.validate(name)
-                path.parent.mkdir(parents=True, exist_ok=True)
-                with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as fp:
-                    tmp = Path(fp.name)
-                    fp.write(content.encode())
+                for parent in reversed(path.relative_to(self.root).parents):
+                    directory = self.root / parent
+                    if not directory.exists():
+                        directory.mkdir()
+                        folders.append(directory)
+                mode = None
+                if name in self.base:
+                    mode = stat.S_IMODE(path.stat().st_mode) & 0o777
+                    backups[name] = stage(path, self.base[name], mode)
+                pending[name] = stage(path, content, mode)
+            for name, tmp in pending.items():
+                path = self.validate(name)
+                if name in backups:
+                    os.replace(tmp, path)
+                else:
+                    os.link(tmp, path)
+                written.append(name)
+        except (OSError, ValueError, KeyboardInterrupt) as exc:
+            conflicts = []
+            for name in reversed(written):
                 try:
-                    self.validate(name)
-                    if name in self.base:
-                        tmp.chmod(stat.S_IMODE(path.stat().st_mode) & 0o777)
-                        os.replace(tmp, path)
+                    path = checked_path(self.root, name)
+                    if (not path.is_file() or path.stat().st_size > MAX_FILE
+                            or path.read_bytes() != self.edits[name].encode()):
+                        raise ValueError("Concurrent edit")
+                    if name in backups:
+                        os.replace(backups[name], path)
                     else:
-                        os.link(tmp, path)
-                    written.append(name)
-                finally:
+                        path.unlink()
+                except (OSError, ValueError):
+                    conflicts.append(name)
+            if conflicts:
+                raise RuntimeError(f"Apply interrupted. Inspect these files manually: {conflicts}") from exc
+            raise ValueError(f"Apply stopped. No changes retained. {exc}") from exc
+        finally:
+            for tmp in temps:
+                try:
                     tmp.unlink(missing_ok=True)
-        except (OSError, ValueError) as exc:
-            raise RuntimeError(f"Apply stopped. Already written: {written}. {exc}") from exc
+                except OSError:
+                    pass
+            for folder in reversed(folders):
+                try:
+                    folder.rmdir()
+                except OSError:
+                    pass
         for name in self.edits:
             self.cache.pop(name, None)
         self.base.update(self.edits)

@@ -73,3 +73,24 @@ print('sandbox ok')"""]
     assert "x * 2" in chat.work.edits["calc.py"] and "x * 2" not in source.read_text()
     assert runner.execute(chat.work, opts.test, approved=True)[0] == 0
     print("Approved solve, failed first attempt, corrective batch and live Docker retest passed.")
+
+    chat.handle("/discard")
+    opts.no_save = False
+    chat.refresh(force=True)
+
+    def autonomous(tools, opts, task):
+        if "Plan the implementation" in task:
+            return '[{"ids":[1],"action":"Fix double","check":"Returns twice its input","files":["calc.py"]}]'
+        if "Independently review" in task:
+            return '[{"id":1,"met":true,"reason":"Doubled","path":"calc.py","evidence":"def double(x): return x * 2"}]'
+        return iteration(tools, opts, task)
+
+    with patch.object(runner, "authorize") as approval, patch.object(engine, "portable", side_effect=autonomous), \
+            patch.object(runner, "execute", wraps=runner.execute) as execute:
+        chat.handle("/auto Fix double in calc.py")
+        assert execute.call_count == 2 and approval.call_count == 1
+    from cogbot import jobs
+    state = jobs.load(next(jobs.directory(chat.work).glob("*.json")))
+    assert state["status"] == "ready" and state["test"] == 0, state
+    assert "x * 2" not in source.read_text()
+    print("Autonomous Docker failure, repair, independent review and retest passed.")

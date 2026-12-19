@@ -154,3 +154,21 @@ def parse(path, source, declarations):
                 if not re.search(r"\b(?:function|func|fn)\s*$", line[:match.start()]):
                     unit.calls.append(("", match[1].replace("::", "."), i))
     return unit
+
+
+def check_syntax(path, old, new):
+    """Reject a new parse failure only when the original source was clean."""
+    kind = GRAMMARS.get(PurePosixPath(path).suffix)
+    lang = language(kind) if kind else None
+    if lang is None:
+        return
+    from tree_sitter import Parser
+    parser = Parser(lang)
+    root = parser.parse(new.encode()).root_node
+    if root.has_error and not parser.parse((old or "").encode()).root_node.has_error:
+        while True:
+            child = next((c for c in root.children if c.has_error), None)
+            if not child:
+                break
+            root = child
+        raise ValueError(f"Invalid {kind} syntax at {path}:{root.start_point.row+1}. Proposal reverted.")
