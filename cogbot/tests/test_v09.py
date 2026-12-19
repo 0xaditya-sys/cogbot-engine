@@ -135,6 +135,14 @@ class TaskTests(unittest.TestCase):
         self.assertEqual((state["status"], state["test"]), ("needs-review", 0))
         self.assertIn("x * 2", self.chat.work.edits["price.py"])
 
+    def test_typed_steps_and_compound_requirement_coverage(self):
+        self.assertEqual(autonomy.requirements("Fix total and add logging. Preserve error behavior."),
+                         ["Fix total", "add logging.", "Preserve error behavior."])
+        for review, required in ((False, "ids"), (True, "evidence")):
+            schema = autonomy.checklist(review)
+            self.assertIn(required, schema["items"]["required"])
+            self.assertFalse(schema["items"]["additionalProperties"])
+
     def test_no_fabricated_evidence_or_missing_ids(self):
         self.work.edit("price.py", "return x", "return x * 2")
         rows = autonomy.requirements(GOAL)

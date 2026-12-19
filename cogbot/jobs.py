@@ -121,7 +121,7 @@ def describe(state, brief=False):
     line = f"{key}  {state['status']}  {state['cursor']}/{len(state['plan'])} steps  {len(state['edits'])} files"
     if brief:
         return line + "  " + " ".join(state["goal"].split())[:64]
-    rows = [line, state["goal"]]
+    rows = [line, state["goal"], f"Verification rounds  {state.get('checks', 0)}"]
     for i, step in enumerate(state["plan"]):
         marker = "done" if i < state["cursor"] else "next" if i == state["cursor"] else "todo"
         rows.append(f"  {marker}  {step['action']}  {' '.join(step['files'])}\n        Check {step['check']}")

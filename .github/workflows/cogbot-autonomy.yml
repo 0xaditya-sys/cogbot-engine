@@ -1,0 +1,45 @@
+name: Cogbot autonomous smoke
+on:
+  push:
+    branches: [cogbot-v0.9]
+    paths: [".github/workflows/cogbot-autonomy.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    if: github.repository == '0xaditya-sys/cogbot-engine'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        weights: ['qwen3.5:9b', 'gemma4:e4b']
+    env:
+      WEIGHTS: ${{ matrix.weights }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Install full Cogbot
+        run: |
+          docker pull python:3.12-slim
+          python -m pip install uv==0.13.5
+          python -I cogbot/install.py
+      - name: Prepare local model
+        run: |
+          docker run -d --name model -p 127.0.0.1:11434:11434 -e OLLAMA_CONTEXT_LENGTH=65536 -e OLLAMA_NO_CLOUD=1 ollama/ollama@sha256:f9a92abdf334d4b28a0f4549ba42b155382ed8cfb154e9a88411daa61fad8c60
+          docker exec model ollama --version
+          docker exec model ollama pull "$WEIGHTS" > /dev/null 2>&1 || docker exec model ollama pull "$WEIGHTS" 2>&1 | tail -c 500
+          printf 'FROM %s\nPARAMETER temperature 0\nPARAMETER seed 47\nPARAMETER num_ctx 65536\nPARAMETER num_predict 1536\n' "$WEIGHTS" | docker exec -i model sh -c 'cat >/tmp/Modelfile && ollama create cogbench -f /tmp/Modelfile'
+          docker exec model ollama list
+          case "$WEIGHTS" in
+            qwen3.5:9b) expected=56671c2ab938 ;;
+            gemma4:e4b) expected=dc35e8d9c606 ;;
+            *) exit 1 ;;
+          esac
+          test "$(docker exec model ollama list | awk -v name="$WEIGHTS" '$1 == name {print $2}')" = "$expected"
+      - name: Measure autonomous implementation, review and Docker retest
+        run: |
+          python -I cogbot/bench/autonomous.py | tee smoke.log
+          grep '^AUTONOMY ' smoke.log >> "$GITHUB_STEP_SUMMARY"
