@@ -10,7 +10,7 @@ jobs:
   solve:
     if: github.repository == '0xaditya-sys/cogbot-engine'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 40 # Final candidate, same per-task deadline.
     strategy:
       fail-fast: false
       matrix:

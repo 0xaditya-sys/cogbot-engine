@@ -44,6 +44,27 @@ class MultiFile(unittest.TestCase):
             self.assertIn("2 replacements", reply)
             self.assertIn("words[0]", (self.root / "formatter.py").read_text())
 
+    def test_simple_wrapper_preserves_delegation_by_construction(self):
+        self.transaction((FIRST, "result.upper()"))
+        code = self.work.edits["view.py"]
+        self.assertIn("result = formatter.joined(words)", code)
+        self.assertIn("return result.upper()", code)
+        self.assertEqual(code.count("formatter.joined("), 1)
+
+    def test_transform_must_use_result_as_data(self):
+        for body in ("'result'", "result", "words[0]", "result\nraise Exception()"):
+            self.transaction((FIRST, body), (FIRST, body))
+            self.assertFalse(self.work.edits)
+
+    def test_nontrivial_wrapper_keeps_general_protocol(self):
+        for value in ("formatter.joined(words).upper()", "formatter.joined(words[1:])",
+                      "formatter.joined(words) if words else ''"):
+            self.work.edits.clear()
+            self.work.edit("view.py", "formatter.joined(words)", value)
+            linked = coordinated.pair(self.work, GOAL, self.paths)
+            self.assertTrue(linked)
+            self.assertIsNone(coordinated.forwarder(linked))
+
     def test_failed_repair_stages_neither_change(self):
         for body in ("", "return formatter.joined( words ) # now uppercase", "return 'fixed'"):
             reply, _ = self.transaction((FIRST, body), (FIRST, body))

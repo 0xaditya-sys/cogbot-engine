@@ -389,7 +389,11 @@ def structured(base, tools, opts, grounded, names, paths, required=(), *, task=N
     cls = proposals.constrained(base, paths, coordinated.SCHEMA if pair else schema)
     prompt = proposals.SLOTS_PROMPT if slots else proposals.PROMPT
     distinct = pair and coordinated.changes_both(task)
-    if pair:
+    wrapper = coordinated.forwarder(pair) if distinct else None
+    if wrapper:
+        prompt = coordinated.TRANSFORM
+        grounded = coordinated.transform_request(pair, wrapper, task) + "\nUser request\n" + (step or task)
+    elif pair:
         prompt = coordinated.PROMPT
         instructions = coordinated.paired_request(pair, task) if distinct else coordinated.describe(pair)
         grounded = instructions + "\n\nUser request\n" + (step or task)
@@ -417,7 +421,7 @@ def structured(base, tools, opts, grounded, names, paths, required=(), *, task=N
                 if pair:
                     if partial:
                         content = coordinated.complete(content, partial)
-                    answer = coordinated.accept(tools, content, pair, required, distinct=distinct)
+                    answer = coordinated.accept(tools, content, pair, required, distinct=distinct, wrapper=wrapper)
                 else:
                     answer = proposals.accept(tools, content, paths, required)
             except ValueError as exc:

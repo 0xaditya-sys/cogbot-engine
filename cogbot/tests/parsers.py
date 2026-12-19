@@ -53,6 +53,11 @@ for case in CASES:
     work = SimpleNamespace(files=lambda: files, index=lambda: idx)
     pair = coordinated.pair(work, case.prompt, tuple(files))
     assert pair, case.name
+    wrapper = coordinated.forwarder(pair)
+    if wrapper:
+        projection = wrapper.transform("result + 1")
+        code = pair[1].replacement(projection)
+        assert code.count(wrapper.call) == 1 and "result + 1" in code
     for fn in pair:
         body = fn.source[len(fn.header):].strip()
         if case.ext != "py":
