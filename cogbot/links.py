@@ -154,6 +154,12 @@ class Calls:
                 return methods[0]
         # Resolve namespace imports before considering re-exports. Never bind by global name alone.
         targets = graph.forward.get(path, ())
+        origin = unit.origins.get(names[0])
+        if origin:
+            named = {p for p in targets if ("/" + posixpath.splitext(p)[0].removesuffix("/__init__")
+                                          .removesuffix("/index")).endswith("/" + origin)}
+            if named:
+                targets = named
         if len(names) > 1:
             prefix = unit.aliases.get(names[-2], names[-2]).split(".")[-1]
             named = {p for p in targets if posixpath.basename(p).split(".")[0] == prefix}

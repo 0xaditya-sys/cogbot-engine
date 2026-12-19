@@ -19,7 +19,7 @@ PRIVATE = {".git", ".ssh", ".aws", ".gnupg", ".venv", "node_modules",
 SECRET = re.compile(
     r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----|"
     r"\b(?:AIza[\w-]{30,}|gh[pousr]_[\w]{30,}|github_pat_[\w]{30,}|sk-[\w-]{20,}|AKIA[A-Z0-9]{16})|"
-    r"""(?i:\b(?:api[_-]?key|password|secret|token)\b['"]?\s*[:=]\s*['"][^\s'"]{8,}['"])"""
+    r"""(?i:\b(?:api[_-]?key|password|secret|token)\b['"]?\s*[:=]\s*['"][^\r\n'"]{8,}['"])"""
 )
 
 

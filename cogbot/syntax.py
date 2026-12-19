@@ -37,6 +37,7 @@ class Unit:
     calls: list = field(default_factory=list)
     aliases: dict = field(default_factory=dict)
     modules: set = field(default_factory=set)
+    origins: dict = field(default_factory=dict)
 
 
 def python_unit(source):
@@ -58,7 +59,11 @@ def python_unit(source):
                 unit.calls.append((scope, ".".join([fn.id, *reversed(parts)]), node.lineno))
         elif isinstance(node, (ast.Import, ast.ImportFrom)):
             for alias in node.names:
-                unit.aliases[alias.asname or alias.name] = alias.name
+                local = alias.asname or alias.name
+                unit.aliases[local] = alias.name
+                origin = node.module if isinstance(node, ast.ImportFrom) else alias.name
+                if origin:
+                    unit.origins[local] = origin.replace(".", "/")
         stack.extend((child, scope) for child in reversed(list(ast.iter_child_nodes(node))))
     return unit
 
@@ -110,6 +115,13 @@ def syntax_unit(source, lang):
             alias = value(node.child_by_field_name("alias"))
             if alias and name:
                 unit.aliases[alias] = name.split("::")[-1]
+            if kind == "import_specifier" and name:
+                parent = node.parent
+                while parent and parent.type != "import_statement":
+                    parent = parent.parent
+                if parent:
+                    spec = value(parent.child_by_field_name("source"))[1:-1]
+                    unit.origins[alias or name] = spec.rsplit("/", 1)[-1].split(".")[0]
         elif kind in ("import_statement", "export_statement", "import_spec"):
             module = value(node.child_by_field_name("source") or node.child_by_field_name("path"))
             if module:

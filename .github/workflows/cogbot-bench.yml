@@ -15,7 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         first: [0, 5, 10, 15, 20, 25, 30, 35, 40, 45]
-        client: [codex]
+        client: [cogbot]
         weights: ['qwen3.5:9b', 'gemma4:e4b']
     env:
       WEIGHTS: ${{ matrix.weights }}

@@ -1,7 +1,7 @@
 name: Cogbot CLI
 on:
   push:
-    branches: [main, cogbot-v0.8]
+    branches: [main]
     paths:
       - 'cogbot/**'
       - '.github/workflows/cogbot-cli.yml'
