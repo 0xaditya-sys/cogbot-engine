@@ -296,16 +296,30 @@ def uninstall(yes):
                 content = path.read_text(encoding="utf-8")
                 if PROFILE in content:
                     path.write_text(content.replace(PROFILE, "", 1), encoding="utf-8")
-    target.unlink()
     if WIN:
-        # The current interpreter is locked until this process exits.
-        cleanup = "$p=$env:COGBOT_REMOVE; Wait-Process -Id " + str(os.getpid()) + " -ErrorAction SilentlyContinue; " \
-                  "if (Test-Path -LiteralPath (Join-Path $p 'state.json')) {Remove-Item -LiteralPath $p -Force -Recurse}"
+        # Both the interpreter and the invoking batch script are still in use.
+        cleanup = """
+        $ErrorActionPreference = 'Stop'
+        Wait-Process -Id ([int]$env:COGBOT_PARENT) -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 1
+        $p = $env:COGBOT_REMOVE
+        $cmd = $env:COGBOT_LAUNCHER
+        if ((Get-FileHash -LiteralPath $cmd -Algorithm SHA256).Hash -ne $env:COGBOT_HASH) { exit 1 }
+        $state = Get-Content -LiteralPath (Join-Path $p 'state.json') -Raw | ConvertFrom-Json
+        if ($state.owner -ne 'cogbot-managed-v1' -or $state.current -ne $env:COGBOT_SLOT) { exit 1 }
+        Remove-Item -LiteralPath $cmd -Force
+        [IO.Directory]::Delete($p, $true)
+        """
         ps = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+        env = dict(os.environ, COGBOT_REMOVE=str(root()), COGBOT_PARENT=str(os.getpid()),
+                   COGBOT_LAUNCHER=str(target), COGBOT_SLOT=data["current"],
+                   COGBOT_HASH=hashlib.sha256(target.read_bytes()).hexdigest())
         subprocess.Popen([str(ps), "-NoProfile", "-NonInteractive", "-Command", cleanup],
-                         env=dict(os.environ, COGBOT_REMOVE=str(root())), cwd=Path.home(),
-                         creationflags=subprocess.CREATE_NO_WINDOW, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+                         env=env, cwd=Path.home(), creationflags=subprocess.CREATE_NO_WINDOW,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+        print("Finishing removal after exit.")
     else:
+        target.unlink()
         shutil.rmtree(root())
-    print("Launcher removed. Retained preferences, credentials, project data and checkpoints.")
+        print("Launcher removed.")
+    print("Retained preferences, credentials, project data and checkpoints.")

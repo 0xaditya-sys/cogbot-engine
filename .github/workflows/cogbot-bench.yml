@@ -1,8 +1,5 @@
 name: Cogbot benchmark
 on:
-  push:
-    branches: [cogbot-v0.6]
-    paths: ['cogbot/bench/**', '.github/workflows/cogbot-bench.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -26,12 +23,16 @@ jobs:
           docker exec model ollama pull qwen3:4b-instruct > /dev/null 2>&1 || docker exec model ollama pull qwen3:4b-instruct 2>&1 | tail -c 500
           printf 'FROM qwen3:4b-instruct\nPARAMETER temperature 0\nPARAMETER seed 47\nPARAMETER num_ctx 65536\nPARAMETER num_predict 1536\n' | docker exec -i model sh -c 'cat >/tmp/Modelfile && ollama create cogbench -f /tmp/Modelfile'
           docker exec model ollama list
+          docker exec model ollama list | grep -E "qwen3:4b-instruct +0edcdef34593"
           docker pull python:3.12-slim
           npm install -g @anthropic-ai/claude-code@2.1.80
           claude --version
           python -m pip install uv==0.13.5
           python -I cogbot/install.py
       - name: Evaluate independent copies
-        run: python -I cogbot/bench/run.py ${{ matrix.task }} cogbot
+        run: |
+          python -I cogbot/bench/run.py ${{ matrix.task }} | tee results.log
+          echo "### ${{ matrix.task }}" >> "$GITHUB_STEP_SUMMARY"
+          grep '^SCORE ' results.log >> "$GITHUB_STEP_SUMMARY"
       - if: always()
         run: docker logs model 2>&1 | tail -35

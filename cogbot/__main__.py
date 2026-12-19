@@ -114,6 +114,8 @@ def main(argv=None):
     if tools.test_results:
         snapshot, result = tools.test_results[-1]
         print(f"Latest test: {result}" + (" (before further edits)" if snapshot != work.edits else ""))
+    if opts.mode == "code" and not work.edits:
+        print("No edits staged. No files written.", file=sys.stderr)
     if work.edits:
         print("\nProposed changes")
         print(safe_display("".join(work.diff())), end="")

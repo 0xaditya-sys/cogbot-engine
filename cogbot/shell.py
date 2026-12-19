@@ -186,6 +186,8 @@ class Session:
         if tools.test_results:
             snapshot, result = tools.test_results[-1]
             print(f"  Test {result}" + (" (before further edits)" if snapshot != self.work.edits else ""))
+        if opts.mode == "code" and before == self.work.edits:
+            print(paint("  No new edits staged this turn.", ui.MUTED))
         if before != self.work.edits and self.work.edits:
             print()
             show_diff(self.work)

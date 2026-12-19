@@ -118,6 +118,12 @@ class Project(unittest.TestCase):
             self.assertIn("lib.py", tools.call("cog_index", {"query": "double"}))
             self.assertFalse(self.work.edits)
 
+    def test_report_unfulfilled_edit(self):
+        with patch.object(engine, "portable", return_value="I fixed the function."):
+            self.chat.ask("Edit lib.py and fix the function")
+        self.assertIn("No new edits staged", self.out.getvalue())
+        self.assertFalse(self.chat.work.edits)
+
     def test_restore_then_approve(self):
         stage(self.chat.work, DIFF)
         with patch.object(engine, "portable", return_value="Proposed doubling fix"):
