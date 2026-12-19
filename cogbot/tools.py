@@ -7,6 +7,7 @@ import sys
 import tempfile
 import threading
 
+from .patches import stage
 from .workspace import SECRET, safe_display
 
 
@@ -21,12 +22,14 @@ def schema(name, description, **fields):
 
 def schemas(mode, test):
     result = [
+        schema("cog_index", "Find relevant files and symbol declarations with line numbers. Use names or keywords.", query="string"),
         schema("cog_files", "List project text paths containing a substring. Use empty string for all. Offset starts at 0.", contains="string", offset="integer"),
         schema("cog_read", "Read up to 160 numbered lines of a file, starting at line 1 or later.", path="string", start="integer"),
         schema("cog_search", "Literal case-sensitive search across readable files.", text="string"),
         schema("cog_checks", "Show local credential and GitHub Actions hygiene warnings without secret values."),
     ]
     if mode == "code":
+        result.append(schema("cog_patch", "Stage one unified diff across files. Use --- a/path (or --- /dev/null for creation), +++ b/path, exact @@ -start,count +start,count @@ hunks with context. No renames or deletions.", patch="string"))
         result.append(schema("cog_edit", "Propose replacing one unique exact string, preserving line endings. Use empty old only to create a file. Read back to verify.", path="string", old="string", new="string"))
         if test:
             result.append(schema("cog_test", "Request user approval to run their predefined test command against a temporary copy of proposed files."))
@@ -84,6 +87,10 @@ class Tools:
                 return json.dumps({"error": str(exc)[:500]})
 
     def execute(self, name, **args):
+        if name == "cog_index":
+            return self.work.index().search(args["query"]) or "No matches. Try cog_search."
+        if name == "cog_patch":
+            return stage(self.work, args["patch"])
         files = self.work.files()
         if name == "cog_files":
             paths = sorted(p for p in files if args["contains"] in p)

@@ -9,6 +9,8 @@ import subprocess
 import tempfile
 import threading
 
+from .index import RepoIndex
+
 MAX_FILE = 512 * 1024
 MAX_TOTAL = 32 * 1024 * 1024
 PRIVATE = {".git", ".ssh", ".aws", ".gnupg", ".venv", "node_modules",
@@ -89,12 +91,17 @@ def project_files(directory, include_untracked=False):
 
 
 class Workspace:
-    def __init__(self, root, include_untracked=False):
+    def __init__(self, root, include_untracked=False, previous=None):
         self.root = Path(root).resolve(strict=True)
         self.lock = threading.RLock()
         self.base, self.edits, self.alerts = {}, {}, []
         self.skipped = 0
         self.root, names, self.git = project_files(self.root, include_untracked)
+        if previous and previous.root != self.root:
+            raise ValueError("Project root changed. Restart Cogbot.")
+        self._index = previous._index if previous else RepoIndex()
+        self.cache = {}
+        self.reused = 0
         total = 0
         for name in names:
             try:
@@ -102,6 +109,16 @@ class Workspace:
                 meta = path.stat()
                 if not stat.S_ISREG(meta.st_mode) or meta.st_size > MAX_FILE or meta.st_nlink != 1:
                     raise ValueError("large or nonregular file")
+                stamp = (meta.st_dev, meta.st_ino, meta.st_mtime_ns, meta.st_ctime_ns, meta.st_size)
+                if previous and name in previous.cache and previous.cache[name][0] == stamp:
+                    if total + meta.st_size > MAX_TOTAL:
+                        raise ValueError("snapshot full")
+                    self.cache[name] = previous.cache[name]
+                    self.alerts.extend(self.cache[name][1])
+                    self.base[name] = previous.base[name]
+                    self.reused += 1
+                    total += meta.st_size
+                    continue
                 data = path.read_bytes()
                 if b"\0" in data or len(data) > MAX_FILE:
                     raise ValueError("binary or large")
@@ -109,19 +126,24 @@ class Workspace:
             except (OSError, ValueError):
                 self.skipped += 1
                 continue
-            self.alerts.extend(findings(name, content))
+            alerts = list(findings(name, content))
+            self.alerts.extend(alerts)
             if SECRET.search(content) or total + len(data) > MAX_TOTAL:
                 self.skipped += 1
                 continue
+            self.cache[name] = stamp, alerts
             self.base[name] = content
             total += len(data)
 
     def files(self):
         return self.base | self.edits
 
-    def edit(self, path, old, new):
+    def index(self):
+        return self._index.update(self.files())
+
+    def edit(self, path, old, new, *, whole=False):
         checked = checked_path(self.root, path)
-        current = self.files().get(path)
+        current = self.edits.get(path, self.base.get(path))
         if current is None:
             if not new:
                 raise ValueError("New files need content for review.")
@@ -137,6 +159,8 @@ class Workspace:
                     raise ValueError("Conflicting proposal.")
             if old or os.path.lexists(checked):
                 raise ValueError("Only a new path may be created with an empty old string.")
+            updated = new
+        elif whole and old == current:
             updated = new
         else:
             if not old or current.count(old) != 1:
@@ -195,6 +219,8 @@ class Workspace:
                     tmp.unlink(missing_ok=True)
         except (OSError, ValueError) as exc:
             raise RuntimeError(f"Apply stopped. Already written: {written}. {exc}") from exc
+        for name in self.edits:
+            self.cache.pop(name, None)
         self.base.update(self.edits)
         self.edits.clear()
         return written

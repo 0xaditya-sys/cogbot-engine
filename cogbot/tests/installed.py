@@ -10,6 +10,8 @@ import threading
 import zipfile
 
 seen = []
+received = threading.Event()
+timed_out = threading.Event()
 
 
 class Model(BaseHTTPRequestHandler):
@@ -21,6 +23,14 @@ class Model(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/event-stream" if stream else "application/json")
         self.end_headers()
         if stream:
+            choice = value["choices"][0]
+            if choice["delta"].get("content") == "stream-finish":
+                first = dict(value, choices=[{"index": 0, "finish_reason": None, "delta": {
+                    "role": "assistant", "content": "stream-start\n"}}])
+                self.wfile.write(("data: " + json.dumps(first) + "\n\n").encode())
+                self.wfile.flush()
+                if not received.wait(12):
+                    timed_out.set()
             self.wfile.write(("data: " + json.dumps(value) + "\n\ndata: [DONE]\n\n").encode())
         else:
             self.wfile.write(json.dumps(value).encode())
@@ -36,6 +46,13 @@ class Model(BaseHTTPRequestHandler):
         messages = data["messages"]
         seen.append(data)
         reply = {"role": "assistant", "content": "Test completed"}
+        if "stream-probe" in str(messages[-1]):
+            reply["content"] = "stream-finish"
+        if messages[-1]["role"] == "user" and "patch-sample" in str(messages[-1]):
+            diff = "--- a/main.py\n+++ b/main.py\n@@ -1 +1 @@\n-def greet(): pass\n+def greet(): return 1\n"
+            reply.update(content=None, tool_calls=[{
+                "type": "function", "id": "call_patch", "function": {
+                    "name": "cog_patch", "arguments": json.dumps({"patch": diff})}}])
         if messages[-1]["role"] == "user" and "inspect-sample" in str(messages[-1]):
             reply.update(content=None, tool_calls=[{
                 "type": "function", "id": "call_1", "function": {
@@ -55,8 +72,30 @@ with tempfile.TemporaryDirectory() as temp, ThreadingHTTPServer(("127.0.0.1", 0)
     project = Path(temp) / "Example Project"
     project.mkdir()
     (project / "hello.txt").write_text("unique-file-result")
+    (project / "main.py").write_text("def greet(): pass\n")
     executable = shutil.which("cogbot")
     assert executable, "Launcher not on PATH"
+    for extra in ([], ["--lite"]):
+        received.clear()
+        with subprocess.Popen([executable, "--provider", "local", "--port", str(server.server_port),
+                               "--model", "test-cogbot", *extra, "plan", "stream-probe"],
+                              cwd=project, text=True, stdout=subprocess.PIPE,
+                              stdin=subprocess.DEVNULL) as proc:
+            def capture():
+                for line in proc.stdout:
+                    output.append(line)
+                    if "stream-start" in line:
+                        received.set()
+            output = []
+            reader = threading.Thread(target=capture, daemon=True)
+            reader.start()
+            assert proc.wait(timeout=120) == 0
+            reader.join(timeout=10)
+            result = "".join(output)
+            print(result, flush=True)
+            assert not timed_out.is_set() and received.is_set(), "Response was buffered"
+            assert result.count("stream-start") == result.count("stream-finish") == 1
+    seen.clear()
     def chat(text, *extra):
         result = subprocess.run([executable, "--provider", "local", "--port", str(server.server_port),
                                  "--model", "test-cogbot", *extra], input=text + "\n/exit\n",
@@ -79,6 +118,13 @@ with tempfile.TemporaryDirectory() as temp, ThreadingHTTPServer(("127.0.0.1", 0)
     assert any("cog_read" in names and "cog_edit" not in names for names in offered)
     assert "Use short comments" in chat("/memory")
     assert "portable  /  code" in chat("/status", "--lite")
+    assert "greet:1" in chat("/index greet\npatch-sample\n/diff")
+    assert "pass" in (project / "main.py").read_text()
+    resumed = chat("/diff\n/apply\napply\n/plan verify-saved", "--resume")
+    assert "Resumed" in resumed and "+def greet(): return 1" in resumed
+    assert (project / "main.py").read_text() == "def greet(): return 1\n"
+    assert any("verify-saved" in str(d["messages"]) and "patch-sample" in str(d["messages"]) for d in seen)
+    print("Streaming, index, patch, resume and approval passed.")
     project = Path(temp) / "Other Project"
     project.mkdir()
     (project / "other.txt").write_text("hello")
@@ -94,6 +140,6 @@ with tempfile.TemporaryDirectory() as temp, ThreadingHTTPServer(("127.0.0.1", 0)
         assert requests, worker
         for data in requests:
             assert {t["function"]["name"] for t in data["tools"]} == {
-                "cog_files", "cog_read", "cog_search", "cog_checks"}
+                "cog_index", "cog_files", "cog_read", "cog_search", "cog_checks"}
     server.shutdown()
     print("Installed full Hermes and lightweight CLI passed.")

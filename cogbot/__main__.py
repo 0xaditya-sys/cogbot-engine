@@ -8,6 +8,7 @@ import sys
 from . import __version__, engine, settings
 from .credentials import Keys
 from .shell import Session
+from .streaming import Display
 from .tools import Tools
 from .workspace import Workspace, safe_display
 
@@ -22,6 +23,9 @@ def main(argv=None):
     parser.add_argument("--provider", choices=engine.PROVIDERS, default=os.getenv("COGBOT_PROVIDER", saved_provider))
     parser.add_argument("--model", default=os.getenv("COGBOT_MODEL"))
     parser.add_argument("--port", type=int, help="Override local server port on 127.0.0.1")
+    parser.add_argument("--no-stream", action="store_true", help="Print complete answers only.")
+    parser.add_argument("--resume", nargs="?", const="latest", metavar="ID", help="Reopen a project chat.")
+    parser.add_argument("--no-save", action="store_true", help="Disable Cogbot session storage for this run.")
     parser.add_argument("--steps", type=int, default=18)
     runtime = parser.add_mutually_exclusive_group()
     runtime.add_argument("--runtime", choices=["hermes", "portable"], default="hermes")
@@ -42,6 +46,8 @@ def main(argv=None):
         parser.error("Invalid model ID.")
     if not 1 <= opts.steps <= 100:
         parser.error("--steps must be between 1 and 100.")
+    if opts.resume and (opts.mode is not None or opts.no_save):
+        parser.error("--resume requires interactive mode with session storage.")
     if opts.mode is None:
         if opts.test == []:
             parser.error("--test needs an executable.")
@@ -63,8 +69,10 @@ def main(argv=None):
     tools = Tools(work, opts.mode, opts.test)
     run = engine.hermes if opts.runtime == "hermes" else engine.portable
     print(safe_display(f"{opts.runtime} · {opts.provider} · {opts.model}"), file=sys.stderr)
+    output = Display()
+    opts.emit = None if opts.no_stream else output
     answer = run(tools, opts, opts.task)
-    print(safe_display(answer))
+    output.finish(answer)
     if tools.test_results:
         snapshot, result = tools.test_results[-1]
         print(f"Latest test: {result}" + (" (before further edits)" if snapshot != work.edits else ""))

@@ -1,10 +1,11 @@
-"""One interactive session. Keep history and pending edits in memory."""
+"""Interactive coding session with reviewable edits and project checkpoints."""
 import os
 import subprocess
 import sys
 import time
 
-from . import __version__, engine, settings
+from . import __version__, engine, settings, sessions
+from .streaming import Display
 from .providers import PROVIDERS, probe, valid_id
 from .tools import Tools
 from .workspace import Workspace, safe_display, SECRET
@@ -23,6 +24,9 @@ HELP = """
   /memory [remove TEXT]     Read notes or remove a unique matching note
   /skills [NAME]            List or view reusable skills
   /mcp [connect|disconnect] Manage trusted tools for this project
+  /index [query]           Show indexed files and symbols
+  /sessions  /resume [id]   List or reopen saved sessions in this project
+  /new  /delete-session ID  Start fresh or delete a saved checkpoint
   /check                    Run local checks without a model
   /diff  /apply  /discard   Review, approve or drop pending edits
   /status  /refresh         Inspect the session or refresh project files
@@ -71,13 +75,51 @@ class Session:
     def __init__(self, opts):
         self.opts = opts
         opts.history = []
+        self.session_id = None
+        self.messages = []
+        self.saved = False
         self.work = None
         self.loaded = False
 
-    def refresh(self):
+    def reset(self):
+        self.opts.history = []
+        self.messages = []
+        self.session_id = None
+        self.saved = False
+
+    def checkpoint(self):
+        self.saved = False
+        if getattr(self.opts, "no_save", False) or not self.messages:
+            return
+        try:
+            self.session_id = sessions.save(self.work, self.opts, self.session_id, self.messages)
+            self.saved = True
+        except (OSError, ValueError, RuntimeError) as exc:
+            print("Session not saved. " + safe_display(str(exc)), file=sys.stderr)
+
+    def resume(self, key):
+        self.refresh(force=True)
+        key, mode, messages = sessions.restore(self.work, self.opts, key)
+        self.session_id, self.messages, self.saved = key, messages, True
+        self.opts.history = messages.copy()
+        if self.opts.runtime == "portable":
+            self.trim_history()
+        self.opts.mode = mode
+        print(f"Resumed {key} · {len(messages)//2} turns · {len(self.work.edits)} pending files")
+        print(safe_display(messages[-1]["content"][-1200:]))
+        if self.work.edits:
+            show_diff(self.work)
+
+    def trim_history(self):
+        history = self.opts.history
+        while len(history) > 16 or sum(len(m["content"]) for m in history) > 32000:
+            del history[:2]
+
+    def refresh(self, force=False):
         if self.work and self.work.edits:
             raise ValueError("Use /apply or /discard first.")
-        self.work = Workspace(self.opts.repo, self.opts.include_untracked)
+        self.work = Workspace(self.opts.repo, self.opts.include_untracked,
+                              previous=None if force else self.work)
         self.loaded = True
 
     def status(self):
@@ -89,6 +131,10 @@ class Session:
         print("  Model    " + safe_display(f"{opts.provider} / {opts.model or 'choose with /settings'}"))
         if opts.model and PROVIDERS[opts.provider][1]:
             print("  Hosted   Prompts and tool results can leave this machine.")
+        if getattr(opts, "no_save", False):
+            print("  Local session saving off")
+        else:
+            print("  Local sessions on · /sessions · --no-save to opt out")
         if opts.history or self.work.edits:
             print(f"  Session  {len(opts.history)} messages · {len(self.work.edits)} pending files")
         if self.work.git and not self.work.base and not opts.include_untracked:
@@ -105,6 +151,8 @@ class Session:
         self.loaded = False
         before = self.work.edits.copy()
         tools = Tools(self.work, opts.mode, opts.test)
+        output = Display()
+        opts.emit = None if getattr(opts, "no_stream", False) else output
         start = time.monotonic()
         print(paint(f"  {opts.provider} / {opts.model}  ·  Ctrl+C to cancel", "2"), flush=True)
         try:
@@ -113,11 +161,13 @@ class Session:
         except (Exception, KeyboardInterrupt):
             self.work.edits = before
             raise
-        print("\n" + safe_display(answer))
+        output.finish(answer)
+        pair = [{"role": "user", "content": task}, {"role": "assistant", "content": answer}]
+        self.messages = (self.messages + pair)[-64:]
+        self.checkpoint()
         if opts.runtime == "portable":
-            opts.history.extend([{"role": "user", "content": task}, {"role": "assistant", "content": answer}])
-            while len(opts.history) > 16 or sum(len(m["content"]) for m in opts.history) > 32000:
-                del opts.history[:2]
+            opts.history.extend(pair)
+            self.trim_history()
         if tools.test_results:
             snapshot, result = tools.test_results[-1]
             print(f"  Test {result}" + (" (before further edits)" if snapshot != self.work.edits else ""))
@@ -136,15 +186,48 @@ class Session:
         cmd, _, arg = line.partition(" ")
         arg = arg.strip()
         if cmd in ("/exit", "/quit"):
+            if self.work.edits and self.saved:
+                print(f"Pending proposals saved locally. Resume with cogbot --resume {self.session_id}")
+                return True
             if self.work.edits and input("Discard pending changes and exit? [y/N] ").lower() not in ("yes", "y"):
                 return
             return True
         if cmd in ("/settings", "/model", "/models", "/key") and self.work.edits:
             raise ValueError("Review pending edits with /apply or /discard before changing connections.")
-        if cmd == "/help":
+        if cmd in ("/sessions", "/resume", "/delete-session") and getattr(opts, "no_save", False):
+            raise ValueError("Session storage disabled by --no-save.")
+        if cmd == "/sessions":
+            print(safe_display(sessions.listing(self.work)))
+        elif cmd == "/resume":
+            self.resume(arg or "latest")
+        elif cmd == "/new":
+            if self.work.edits and not self.saved:
+                raise ValueError("Use /apply or /discard first.")
+            self.work.edits.clear()
+            self.reset()
+            self.loaded = False
+            print("New conversation. Use /sessions to reopen a saved chat.")
+        elif cmd == "/delete-session":
+            target = sessions.path(self.work, arg)
+            if not target.is_file():
+                raise ValueError("Unknown session.")
+            if input("Type delete to remove this checkpoint > ") == "delete":
+                target.unlink()
+                if arg == self.session_id:
+                    self.reset()
+                print("Checkpoint deleted.")
+        elif cmd == "/index":
+            if not self.work.edits:
+                self.refresh()
+            index = self.work.index()
+            print(f"{len(index.rows)} files · {index.symbol_count} symbols · {self.work.reused} files reused")
+            print(safe_display(index.search(arg) or "No matches."))
+        elif cmd == "/help":
             print(HELP)
         elif cmd == "/settings" or (cmd == "/model" and not arg):
             choose(opts, *settings.configure(opts))
+            if not opts.history:
+                self.reset()
         elif cmd == "/providers":
             settings.show_providers(opts.keys)
         elif cmd in ("/key", "/forget"):
@@ -156,14 +239,18 @@ class Session:
             elif input(f"Remove stored {provider} key? [y/N] ").lower() in ("yes", "y"):
                 opts.keys.forget(provider)
                 print("Removed Cogbot keys. Environment variables are unchanged.")
-            opts.history.clear()
+            self.reset()
         elif cmd == "/models":
             choose(opts, opts.provider, settings.choose_model(opts.provider, opts.port, opts.keys, arg), opts.port)
+            if not opts.history:
+                self.reset()
         elif cmd == "/model":
             provider, sep, model = arg.partition(" ")
             if not sep:
                 provider, model = opts.provider, arg
             choose(opts, provider, model.strip(), opts.port if provider == opts.provider else None)
+            if not opts.history:
+                self.reset()
         elif cmd == "/ping":
             if not opts.model:
                 raise ValueError("Select a model with /settings.")
@@ -181,16 +268,21 @@ class Session:
             if self.work.edits and input("Type apply to save the displayed changes > ") == "apply":
                 print("Applied:", ", ".join(self.work.apply()))
                 self.loaded = True
+                self.checkpoint()
         elif cmd == "/discard":
+            if self.session_id:
+                sessions.path(self.work, self.session_id).unlink(missing_ok=True)
             self.work.edits.clear()
-            opts.history.clear()
+            self.reset()
             self.loaded = False
             print("Pending edits and chat cleared.")
         elif cmd == "/refresh":
-            self.refresh()
+            self.refresh(force=True)
             self.status()
         elif cmd == "/clear":
-            opts.history.clear()
+            if self.session_id:
+                sessions.path(self.work, self.session_id).unlink(missing_ok=True)
+            self.reset()
             print("Chat cleared. Pending edits are unchanged.")
         elif cmd == "/status":
             self.status()
@@ -205,7 +297,10 @@ class Session:
             print("Unknown command. Use /help.")
 
     def run(self):
-        self.refresh()
+        if getattr(self.opts, "resume", None):
+            self.resume(self.opts.resume)
+        else:
+            self.refresh()
         self.status()
         print("  /settings for models and keys · /help for commands · /exit to leave")
         while True:
@@ -218,7 +313,7 @@ class Session:
                 if line and self.handle(line):
                     return 0
             except EOFError:
-                print("\nSession closed. Unsaved proposals discarded.")
+                print("\nSession closed." + (" Checkpoint saved." if self.saved else " Unsaved proposals discarded."))
                 return 0
             except KeyboardInterrupt:
                 print("\nCancelled. Use /exit to quit.")

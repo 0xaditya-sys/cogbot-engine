@@ -4,6 +4,7 @@ import urllib.request
 import urllib.error
 from http.client import HTTPException
 
+from .streaming import assemble
 from .credentials import Keys
 
 PROVIDERS = {
@@ -36,23 +37,29 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         raise RuntimeError("Refused provider redirect.")
 
 
-def exchange(base, key, path, body=None, *, claude=False):
+def exchange(base, key, path, body=None, *, claude=False, emit=None):
     headers = {"Content-Type": "application/json"}
     if claude:
         headers.update({"x-api-key": key, "anthropic-version": "2023-06-01"})
     else:
         headers["Authorization"] = "Bearer " + key
+    if emit is not None:
+        body = dict(body, stream=True)
+        headers["Accept"] = "text/event-stream, application/json"
     req = urllib.request.Request(base + path, None if body is None else json.dumps(body).encode(), headers)
     handlers = [NoRedirect()]
     if base.startswith("http://127.0.0.1:"):
         handlers.append(urllib.request.ProxyHandler({}))
     try:
         with urllib.request.build_opener(*handlers).open(req, timeout=20 if body is None else 120) as response:
+            if emit is not None and response.headers.get_content_type() == "text/event-stream":
+                return assemble(response, emit, claude)
             data = json.loads(response.read(12_000_000))
             if not isinstance(data, dict) or data.get("error"):
                 raise RuntimeError("Provider returned an error. Check model and API access.")
             return data
     except urllib.error.HTTPError as exc:
+        exc.close()
         hint = {
             401: "Check the API key with /settings.", 403: "Check model and project permissions.",
             429: "Check usage limits or retry later.", 404: "Check the model ID or local server.",
@@ -81,8 +88,8 @@ def valid_id(value):
             and value == value.strip() and not value.startswith(("sk-", "AIza", "ghp_", "github_pat_")))
 
 
-def request(base, key, body):
-    data = exchange(base, key, "/chat/completions", body)
+def request(base, key, body, emit=None):
+    data = exchange(base, key, "/chat/completions", body, emit=emit)
     try:
         choice = data["choices"][0]
         if choice.get("finish_reason") in ("length", "content_filter"):
@@ -92,12 +99,12 @@ def request(base, key, body):
         raise RuntimeError("Malformed response. Choose a tool-capable chat model.") from None
 
 
-def claude_step(base, key, model, system, messages, schemas):
+def claude_step(base, key, model, system, messages, schemas, emit=None):
     body = {"model": model, "max_tokens": 8192, "system": system, "messages": messages}
     if schemas:
         body["tools"] = [dict(name=s["name"], description=s["description"],
                               input_schema=s["parameters"]) for s in schemas]
-    data = exchange(base, key, "/v1/messages", body, claude=True)
+    data = exchange(base, key, "/v1/messages", body, claude=True, emit=emit)
     blocks = data.get("content")
     if (data.get("stop_reason") in {"max_tokens", "refusal"} or not isinstance(blocks, list)
             or not all(isinstance(b, dict) for b in blocks)):
