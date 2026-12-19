@@ -121,7 +121,15 @@ def shell_bytes(folder):
             rf'if not exist "{base}\remove-%COGBOT_REMOVE_ID%" exit /b 0',
             rf'rmdir /s /q "{base}"',
             rf'if exist "{base}" exit /b 1',
-            'del /f /q "%~f0" & exit /b 0', "",
+            # cmd.exe can reopen its own batch file even when processing exit /b.
+            # Only defer the launcher unlink. Runtime removal above is synchronous.
+            'set "COGBOT_CMD=%~f0"', f'set "COGBOT_MANAGED={base}"',
+            (r'start "" /b "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" '
+             '-NoProfile -NonInteractive -Command "Start-Sleep -Seconds 2; '
+             '$p=$env:COGBOT_CMD; if (!(Test-Path -LiteralPath $env:COGBOT_MANAGED) -and '
+             '([IO.File]::ReadAllText($p).Contains(' + "'rem Cogbot launcher managed'" + '))) '
+             '{Remove-Item -LiteralPath $p -Force}"'),
+            'exit /b %ERRORLEVEL%', "",
         ])).encode()
     return ('#!/bin/sh\n# Cogbot launcher managed\nexec ' + shlex.join(
         [str(exe), "-I", "-X", "utf8", str(script)]) + ' "$@"\n').encode()

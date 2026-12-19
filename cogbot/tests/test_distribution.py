@@ -106,5 +106,5 @@ class Distribution(TestCase):
             self.assertTrue(marker.is_file())
             lines = m.launcher().read_text()
             self.assertLess(lines.index("python.exe"), lines.index("rmdir"))
-            self.assertLess(lines.index("rmdir"), lines.index("del /f"))
+            self.assertLess(lines.index("rmdir"), lines.index("Remove-Item"))
             self.assertIn("remove-%COGBOT_REMOVE_ID%", lines)

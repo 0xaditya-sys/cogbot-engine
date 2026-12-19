@@ -95,7 +95,7 @@ assert m.state()["current"].startswith(new + "-")
     assert launcher.exists()
     run([str(launcher), "uninstall", "--yes"])
     for _ in range(90):
-        if not base.exists():
+        if not base.exists() and not launcher.exists():
             break
         time.sleep(0.5)
     assert not launcher.exists() and not base.exists(), (launcher.exists(), base.exists())
