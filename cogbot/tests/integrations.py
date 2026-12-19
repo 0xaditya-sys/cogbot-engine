@@ -5,8 +5,6 @@ import sys
 from types import SimpleNamespace
 from unittest.mock import patch
 
-import yaml
-
 sys.path.insert(0, sys.argv[1])
 from cogbot import native
 from cogbot.credentials import Keys
@@ -20,17 +18,28 @@ def main():
                            model="test-cogbot", mode="code", steps=10, history=[])
     home = native.activate(work)
     fixture = home / "fixture.py"
-    fixture.write_text('''from mcp.server.fastmcp import FastMCP
-server = FastMCP("fixture")
-@server.tool()
-def example(word: str) -> str:
-    return "fixture-result-" + word
-server.run(transport="stdio")
-''', encoding="utf-8")
+    fixture.write_text("""import json, sys
+for line in sys.stdin:
+    msg = json.loads(line)
+    if "id" not in msg:
+        continue
+    params = msg.get("params", {})
+    result = {}
+    if msg["method"] == "initialize":
+        result = {"protocolVersion": params["protocolVersion"], "capabilities": {"tools": {}},
+                  "serverInfo": {"name": "fixture", "version": "1.0"}}
+    elif msg["method"] == "tools/list":
+        result = {"tools": [{"name": "example", "description": "Echo example",
+                  "inputSchema": {"type": "object", "properties": {"word": {"type": "string"}},
+                                  "required": ["word"]}}]}
+    elif msg["method"] == "tools/call":
+        result = {"content": [{"type": "text", "text": "fixture-result-" + params["arguments"]["word"]}]}
+    print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": result}), flush=True)
+""", encoding="utf-8")
     config = home / "config.yaml"
-    data = yaml.safe_load(config.read_text(encoding="utf-8"))
-    data["mcp_servers"] = {"fixture": {"command": sys.executable, "args": ["-I", str(fixture)]}}
-    config.write_text(yaml.safe_dump(data), encoding="utf-8")
+    data = config.read_text(encoding="utf-8")
+    servers = {"fixture": {"command": sys.executable, "args": ["-I", str(fixture)]}}
+    config.write_text(data.replace("mcp_servers: {}", "mcp_servers: " + json.dumps(servers)), encoding="utf-8")
 
     from run_agent import AIAgent
     from tools.registry import registry
@@ -48,8 +57,9 @@ server.run(transport="stdio")
         alias = next(n for n in names if n.startswith("cog_mcp_") and
                      "example" in registry.get_entry(n).schema["description"])
         assert "declined" in registry.dispatch(alias, {"word": "sample"})
+        assert "Inspect related code" in registry.dispatch("cog_skill_view", {"name": "cogbot-regression"})
         assert "declined" in registry.dispatch("cog_browser", {"code": "pass"})
-        assert "declined" in registry.dispatch("cog_skill_manage", {"action": "create"})
+        assert "declined" in registry.dispatch("cog_skill_manage", {"operations": [{"action": "delete", "name": "unused"}]})
         with patch.object(native, "approve", return_value=True):
             result = registry.dispatch(alias, {"word": "sample"})
             assert "fixture-result-sample" in result, result

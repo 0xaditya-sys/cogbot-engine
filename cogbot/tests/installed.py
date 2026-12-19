@@ -73,7 +73,7 @@ with tempfile.TemporaryDirectory() as temp, ThreadingHTTPServer(("127.0.0.1", 0)
     assert any("follow-up" in str(d["messages"]) and "inspect-sample" in str(d["messages"])
                for d in seen), "Lost multi-turn history"
     offered = [{tool["function"]["name"] for tool in d.get("tools", [])} for d in seen]
-    assert any({"cog_edit", "cog_terminal", "cog_browser", "cog_delegate", "skill_view"} <= names
+    assert any({"cog_edit", "cog_terminal", "cog_browser", "cog_delegate", "cog_skill_view"} <= names
                for names in offered), offered
     assert all("terminal" not in names and "browser_exec" not in names for names in offered)
     assert any("cog_read" in names and "cog_edit" not in names for names in offered)
