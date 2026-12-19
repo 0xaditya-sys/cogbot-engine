@@ -1,0 +1,26 @@
+name: Cogbot fixtures
+on:
+  push:
+    branches: [cogbot-v0.8]
+    paths: ['cogbot/bench/tickets.py', '.github/workflows/cogbot-fixtures.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  grade:
+    if: github.repository == '0xaditya-sys/cogbot-engine'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        first: [0, 10, 20, 30, 40]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout: cogbot
+      - name: Confirm a failing baseline and passing reference for every ticket
+        run: |
+          bash cogbot/bench/prepare.sh ${{ matrix.first }}
+          CLIENT=validate python cogbot/bench/compare.py ${{ matrix.first }} 10
