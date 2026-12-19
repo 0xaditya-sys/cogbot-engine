@@ -14,17 +14,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        task: [requests]
+        task: [dotenv, requests, click]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
       - name: Prepare local model and CLIs
         run: |
-          docker run -d --name model -p 127.0.0.1:11434:11434 -e OLLAMA_CONTEXT_LENGTH=32768 -e OLLAMA_NO_CLOUD=1 ollama/ollama:latest
+          docker run -d --name model -p 127.0.0.1:11434:11434 -e OLLAMA_CONTEXT_LENGTH=65536 -e OLLAMA_NO_CLOUD=1 ollama/ollama@sha256:f9a92abdf334d4b28a0f4549ba42b155382ed8cfb154e9a88411daa61fad8c60
           docker exec model ollama --version
-          docker exec model ollama pull qwen2.5-coder:3b > /dev/null 2>&1 || docker exec model ollama pull qwen2.5-coder:3b 2>&1 | tail -c 500
-          printf 'FROM qwen2.5-coder:3b\nPARAMETER temperature 0\nPARAMETER seed 47\nPARAMETER num_ctx 32768\nPARAMETER num_predict 1536\n' | docker exec -i model sh -c 'cat >/tmp/Modelfile && ollama create cogbench -f /tmp/Modelfile'
+          docker exec model ollama pull qwen3:4b-instruct > /dev/null 2>&1 || docker exec model ollama pull qwen3:4b-instruct 2>&1 | tail -c 500
+          printf 'FROM qwen3:4b-instruct\nPARAMETER temperature 0\nPARAMETER seed 47\nPARAMETER num_ctx 65536\nPARAMETER num_predict 1536\n' | docker exec -i model sh -c 'cat >/tmp/Modelfile && ollama create cogbench -f /tmp/Modelfile'
           docker exec model ollama list
           docker pull python:3.12-slim
           npm install -g @anthropic-ai/claude-code@2.1.80
