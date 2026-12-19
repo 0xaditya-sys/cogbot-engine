@@ -13,7 +13,8 @@ from tickets import CASES, project, grader
 
 def external(agent, repo, prompt, limit):
     cli = {
-        "codex": ["codex", "exec", "--oss", "--local-provider", "ollama", "-m", "cogbench",
+        "codex": ["codex", "exec", "-m", "cogbench", "-c", 'model_provider="bench"',
+                  "-c", 'model_providers.bench={name="Ollama",base_url="http://127.0.0.1:11434/v1",wire_api="responses"}',
                   "--skip-git-repo-check", "--sandbox", "danger-full-access", "--json", prompt],
         "claude": ["claude", "-p", "--model", "cogbench", "--tools", "Read,Edit,Write,Grep,Glob",
                    "--allowedTools", "Read,Edit,Write,Grep,Glob", "--permission-mode", "acceptEdits",
@@ -26,6 +27,8 @@ def external(agent, repo, prompt, limit):
            "--user", f"{os.getuid()}:{os.getgid()}", "--pids-limit=192", "--memory=2g",
            "-v", f"{repo}:/task:rw", "clients", "sh", "-ec", 'mkdir -p "$CODEX_HOME"; exec "$@"',
            "start", *cli[agent]]
+    if agent == "codex":
+        cmd[2:2] = ["--tmpfs", "/profile:exec,mode=1777,size=128m", "-e", "CODEX_HOME=/profile/codex"]
     try:
         proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=limit)
         return proc.returncode, proc.stdout
