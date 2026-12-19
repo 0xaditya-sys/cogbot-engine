@@ -3,10 +3,10 @@ import json
 import subprocess
 import sys
 from . import lsp, ui
-from .focus import check_python
+from .focus import check_python, validate_imports
 from .proposals import parameters, stage_batch
 from .patches import stage
-from .runner import PROMPT_LOCK, run_test
+from .runner import PROMPT_LOCK, protected, run_test
 from .workspace import safe_display
 
 
@@ -18,6 +18,7 @@ def schema(name, description, **fields):
 
 def schemas(mode, test):
     result = [
+        schema("cog_impact", "Find direct imports, callers and tests for an indexed project path.", path="string"),
         schema("cog_index", "Find relevant files and symbol declarations with line numbers. Use names or keywords.", query="string"),
         schema("cog_files", "List project text paths containing a substring. Use empty string for all. Offset starts at 0.", contains="string", offset="integer"),
         schema("cog_read", "Read up to 160 numbered lines of a file, starting at line 1 or later.", path="string", start="integer"),
@@ -42,6 +43,7 @@ class Tools:
         if server:
             self.schemas["cog_lsp"] = schema("cog_lsp", "Query symbols, hover, definition, references or diagnostics in a snapshot. Use 1-based line and column, both 1 for whole-file queries.",
                                               action="string", path="string", line="integer", column="integer")
+        self.guard_tests = ()
         self.test = test
         self.test_results = []
         self.files_only = False
@@ -75,10 +77,17 @@ class Tools:
                         output = self.execute(name, **args)
                         if before == self.work.edits:
                             raise ValueError("No change. Replace the original text with different text.")
+                        if self.guard_tests:
+                            for path in before.keys() | self.work.edits.keys():
+                                if (path in self.work.base or path in before) and protected(path, self.guard_tests):
+                                    if self.work.edits.get(path) != before.get(path):
+                                        raise ValueError(f"Test input {path} is protected during repairs. Edit the implementation.")
                         for path, new in self.work.edits.items():
                             old = before.get(path, self.work.base.get(path))
                             if old != new:
                                 check_python(path, old, new)
+                                if name == "cog_batch":
+                                    validate_imports(path, old, new)
                     except BaseException:
                         self.work.edits = before
                         raise
@@ -91,6 +100,8 @@ class Tools:
     def execute(self, name, **args):
         if name == "cog_lsp":
             return lsp.query(self.work, self.server, **args)
+        if name == "cog_impact":
+            return self.work.index().dependencies().describe(args["path"])
         if name == "cog_index":
             return self.work.index().search(args["query"]) or "No matches. Try cog_search."
         if name == "cog_batch":

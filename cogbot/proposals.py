@@ -9,7 +9,9 @@ NEGATIVE = re.compile(r"\b(?:explain only|(?:don't|do not|never|without|no)\s+(?
 
 
 def requested(task):
-    return bool(INTENT.match(task) and not NEGATIVE.search(task))
+    # A preservation clause about unrelated content does not cancel an explicit edit.
+    limits = re.sub(r"(?i)\b(?:do not|don't|never) (?:edit|change|modify|touch) (?:unrelated|other)\b", "", task)
+    return bool(INTENT.match(task) and not NEGATIVE.search(limits) and not task.rstrip().endswith("?"))
 
 
 def parameters(paths=None):
@@ -66,12 +68,14 @@ PROMPT = (
     'Respond with JSON {"edits":[{"path":"file","old":"exact existing substring","new":"replacement"}]}. '
     "These are proposals for human review. Use the shortest UNIQUE existing text covering the change. "
     "Copy spacing and quotes exactly. Each replacement acts on the previous result. Escape newlines in JSON. "
-    "Use separate replacements when needed. Check every requirement, including edge cases. "
+    "Use one replacement per changed location. For multiple requested additions handle ALL of them. "
+    "To insert, repeat just one unique anchor in new together with the added code, never duplicate adjacent statements. "
+    "Preserve existing behavior and imports. Verify the changes against each requested example. "
     "No commands, Markdown or explanation. Return an empty edits list if a change is unsafe or impossible."
 )
 
 
-def accept(tools, content, paths):
+def accept(tools, content, paths, required=()):
     try:
         data = json.loads(content)
         if not isinstance(data, dict) or set(data) != {"edits"} or not isinstance(data["edits"], list):
@@ -82,7 +86,38 @@ def accept(tools, content, paths):
         raise ValueError("Use the requested JSON schema and only the named paths.") from None
     if not data["edits"]:
         return "No safe edit proposed."
+    missing = set(required) - {e["path"] for e in data["edits"]}
+    if missing:
+        raise ValueError("Incomplete proposal. Include edits for " + ", ".join(sorted(missing)))
     response = json.loads(tools.call("cog_batch", data))
     if "error" in response:
         raise ValueError(response["error"])
     return response["result"]
+
+
+def retryable(task, reply):
+    """A direct change request can get one file-only follow-up, never a repeated command."""
+    if not requested(task) or not isinstance(reply, str):
+        return False
+    if re.search(r"(?i)(?:\b(?:unable|cannot|can['’]t|won['’]t|refus\w*|declin\w*|denied|unsafe|"
+                 r"permission|confirm|clarify|unchanged|already (?:works|exists|implemented))\b|"
+                 r"no (?:changes?|edits?) (?:needed|required)|\?\s*$)", reply):
+        return False
+    return bool(re.search(r"\x60{3}|(?:\b(?:fix|chang|edit|updat|implement|replac|modif|add|creat|"
+                          r"patch|rewrit|renam|propos|remov|correct|stag)\w*\b)", reply, re.I))
+
+
+RETRY = (
+    "No new changes were actually staged. If the requested change is still needed, "
+    "use cog_edit or cog_batch NOW with exact source substrings. Do not return a code block. "
+    "No commands or external actions. If already correct or unable, explain why and stop."
+)
+
+
+def required_paths(task, paths):
+    if len(paths) != 2:
+        return ()
+    pair = re.escape(paths[0]) + r"\s+(?:and|&)\s+" + re.escape(paths[1])
+    if re.match(r"^\s*(?:please\s+)?(?:edit|update|modify|change|refactor)\s+" + pair, task, re.I):
+        return paths
+    return ()

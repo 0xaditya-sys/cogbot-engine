@@ -35,6 +35,13 @@ jobs:
           docker exec model ollama pull "$WEIGHTS" > /dev/null 2>&1 || docker exec model ollama pull "$WEIGHTS" 2>&1 | tail -c 500
           printf 'FROM %s\nPARAMETER temperature 0\nPARAMETER seed 47\nPARAMETER num_ctx 65536\nPARAMETER num_predict 1536\n' "$WEIGHTS" | docker exec -i model sh -c 'cat >/tmp/Modelfile && ollama create cogbench -f /tmp/Modelfile'
           docker exec model ollama list
+          case "$WEIGHTS" in
+            qwen3.5:9b) expected=56671c2ab938 ;;
+            gemma4:e4b) expected=dc35e8d9c606 ;;
+            qwen3:4b-instruct) expected=0edcdef34593 ;;
+            *) exit 1 ;;
+          esac
+          test "$(docker exec model ollama list | awk -v name="$WEIGHTS" '$1 == name {print $2}')" = "$expected"
           docker pull python:3.12-slim
           python -m pip install uv==0.13.5
           python -I cogbot/install.py

@@ -1,6 +1,7 @@
 """Hermes integration plus a dependency-free Chat Completions runner."""
 import json
 import re
+from . import proposals
 from .index import context
 from .focus import ground
 from .providers import PROVIDERS, claude_step, request, route
@@ -19,7 +20,7 @@ def instructions(mode):
            "review": "Read only. Review defensive controls, dependency hygiene, data handling "
                      "and secure defaults. Prioritize remediation and regression coverage.",
            "code": "Actually call cog_edit for a requested change. For small edits replace a short unique substring. "
-                   "Use cog_patch only for coordinated changes. Source excerpts in user messages already count as reads. "
+                   "Use cog_batch for related replacements across files or cog_patch for unified diffs. Source excerpts in user messages already count as reads. "
                    "If a tool errors, correct the arguments and retry. Use existing style. Add a regression "
                    "test when useful. Verify proposals and call cog_test if available. "
                    "Edits are proposals until the user confirms. Never claim they are saved."}[mode]
@@ -85,12 +86,20 @@ def portable(tools, opts, task):
     messages = [*getattr(opts, "history", []), {"role": "user", "content": ground(tools.work, task)}]
     claude = opts.provider == "anthropic"
     step = claude_step if claude else chat_step
-    for _ in range(opts.steps):
+    prior = tools.work.edits.copy()
+    retried = False
+    for turn in range(opts.steps):
         reply, text, calls = step(endpoint, key, opts.model, instructions(opts.mode) + context(tools.work, task),
                                   messages, list(tools.schemas.values()), getattr(opts, "emit", None), getattr(opts, "usage", None))
         if not calls:
             if not isinstance(text, str) or not text.strip():
                 raise ValueError("Model returned no answer.")
+            if (opts.mode == "code" and not retried and turn + 1 < opts.steps and prior == tools.work.edits
+                    and proposals.retryable(task, text)):
+                tools.restrict()
+                messages.extend([reply, {"role": "user", "content": proposals.RETRY}])
+                retried = True
+                continue
             return text
         if len(calls) > 12:
             raise ValueError("Invalid tool batch.")

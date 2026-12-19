@@ -150,12 +150,12 @@ with tempfile.TemporaryDirectory() as temp, ThreadingHTTPServer(("127.0.0.1", 0)
         assert requests, worker
         for data in requests:
             assert {t["function"]["name"] for t in data["tools"]} == {
-                "cog_index", "cog_files", "cog_read", "cog_search", "cog_checks"}
+                "cog_impact", "cog_index", "cog_files", "cog_read", "cog_search", "cog_checks"}
     if os.getenv("COGBOT_LIVE_DOCKER"):
         calls = [d for d in seen if "AssertionError" in str(d["messages"])]
         assert len(calls) >= 2, "Missing Hermes repair or follow-up"
         for call in calls:
             assert {t["function"]["name"] for t in call["tools"]} == {
-                "cog_index", "cog_files", "cog_read", "cog_search", "cog_checks", "cog_edit", "cog_patch", "cog_batch"}
+                "cog_impact", "cog_index", "cog_files", "cog_read", "cog_search", "cog_checks", "cog_edit", "cog_patch", "cog_batch"}
     server.shutdown()
     print("Installed full Hermes and lightweight CLI passed.")

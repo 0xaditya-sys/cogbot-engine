@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from copy import copy
 
 from .index import context
 from .focus import ground
@@ -15,7 +16,7 @@ from .runner import PROMPT_LOCK, run_test
 from .ui import activity
 from .workspace import SECRET, safe_display
 
-READ_TOOLS = {"cog_index", "cog_files", "cog_read", "cog_search", "cog_checks"}
+READ_TOOLS = {"cog_impact", "cog_index", "cog_files", "cog_read", "cog_search", "cog_checks"}
 MAX_WORKERS = 3
 
 
@@ -172,6 +173,8 @@ def run_agent(agent_cls, opts, work, task, prompt, names, *, child=False):
         if not isinstance(history, list) or not history:
             raise RuntimeError("Hermes returned no conversation history.")
         opts.history = history
+        calls = getattr(agent, "session_api_calls", None)
+        opts.remaining_steps = max(0, opts.steps - calls) if type(calls) is int and calls > 0 else 0
     return result["final_response"]
 
 
@@ -286,6 +289,14 @@ def register_full(tools, opts, agent_cls):
 def run(tools, opts, task):
     from .engine import instructions
     activate(tools.work)
+    paths = ()
+    if (opts.provider == "ollama" and opts.mode == "code" and proposals.requested(task)
+            and not getattr(opts, "repairing", False)
+            and (tools.files_only or (not tools.test and not tools.server
+                 and not any(word in task.lower().split() for word in ("test", "tests", "run", "build", "execute"))))):
+        paths = proposals.local_scope(tools.work, task)
+        if paths:
+            tools.restrict()
     try:
         from run_agent import AIAgent
         names = register_full(tools, opts, AIAgent)
@@ -313,24 +324,39 @@ def run(tools, opts, task):
             "cases. Do not run commands. If a tool reports an error, retry with corrected arguments. "
             "When edits succeed, finish with a brief summary. Changes need user approval. Do not claim "
             "to have saved or tested the proposal.")
-        if opts.provider == "ollama" and proposals.requested(task) and not getattr(opts, "repairing", False):
-            paths = proposals.local_scope(tools.work, task)
-            if paths:
-                return structured(AIAgent, tools, opts, grounded, names, paths)
-    return run_agent(AIAgent, opts, tools.work, grounded, prompt, names)
+        if paths:
+            required = proposals.required_paths(task, paths)
+            return structured(AIAgent, tools, opts, grounded, names, paths, required)
+    before = tools.work.edits.copy()
+    answer = run_agent(AIAgent, opts, tools.work, grounded, prompt, names)
+    remaining = getattr(opts, "remaining_steps", 0)
+    if (opts.mode == "code" and remaining and before == tools.work.edits
+            and proposals.retryable(task, answer)):
+        # Use a fresh tool allowlist. A retry never inherits terminal, tests, MCP or delegates.
+        tools.restrict()
+        follow = copy(opts)
+        follow.steps = remaining
+        names = register_full(tools, follow, AIAgent)
+        follow.emit = None
+        answer = run_agent(AIAgent, follow, tools.work, proposals.RETRY,
+                           instructions("code") + " File tools only.", names)
+        opts.history = follow.history
+    return answer
 
 
-def structured(base, tools, opts, grounded, names, paths):
+def structured(base, tools, opts, grounded, names, paths, required=()):
     cls = proposals.constrained(base, paths)
     emit, prior = getattr(opts, "emit", None), list(getattr(opts, "history", []))
     opts.emit = None  # Never stream unfinished JSON into the terminal.
+    if required:
+        grounded += "\nInclude a replacement for each of " + " and ".join(required) + "."
     feedback = ""
     try:
         for attempt in range(min(2, opts.steps)):
             opts.history = prior.copy()
             content = run_agent(cls, opts, tools.work, grounded + feedback, proposals.PROMPT, names)
             try:
-                return proposals.accept(tools, content, paths)
+                return proposals.accept(tools, content, paths, required)
             except ValueError as exc:
                 feedback = "\nPrevious edit rejected. Retry the whole proposal. " + str(exc)[:400]
                 if attempt + 1 >= min(2, opts.steps):

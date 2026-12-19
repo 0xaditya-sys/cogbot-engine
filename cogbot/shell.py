@@ -26,9 +26,12 @@ HELP = """
   /memory [remove TEXT]     Read notes or remove a unique matching note
   /skills [NAME]            List or view reusable skills
   /mcp [connect|disconnect]  Manage trusted tools for this project
+  /impact PATH              Show imports, direct callers and tests
+  /context TASK             Preview automatic source selection offline
   /index [query]            Show indexed files and symbols
   /sessions  /resume [id]   List or reopen saved sessions in this project
   /new  /delete-session ID  Start fresh or delete a saved checkpoint
+  /solve TASK               Implement, verify and repair in Docker
   /fix [1-5]                Run tests, repair and retest in Docker
   /sandbox                  Show command isolation and image
   /git                      Inspect the current branch and files
@@ -165,6 +168,9 @@ class Session:
         repairing = getattr(opts, "repairing", False)
         tools = Tools(self.work, opts.mode, None if repairing else opts.test,
                       None if repairing else getattr(opts, "lsp", None))
+        if repairing:
+            tools.guard_tests = tuple(opts.test)
+            tools.restrict()
         output = Display()
         opts.emit = None if getattr(opts, "no_stream", False) else output
         start = time.monotonic()
@@ -213,7 +219,9 @@ class Session:
             raise ValueError("Review pending edits with /apply or /discard before changing connections.")
         if cmd in ("/sessions", "/resume", "/delete-session") and getattr(opts, "no_save", False):
             raise ValueError("Session storage disabled by --no-save.")
-        if cmd == "/fix":
+        if cmd == "/solve":
+            runner.repair(self, "3", task=arg)
+        elif cmd == "/fix":
             runner.repair(self, arg)
         elif cmd == "/sandbox":
             print(runner.describe(self.work, opts.test or ["no predefined test"]))
@@ -245,6 +253,17 @@ class Session:
                 if arg == self.session_id:
                     self.reset()
                 print("Checkpoint deleted.")
+        elif cmd in ("/impact", "/context"):
+            if not arg:
+                raise ValueError("Supply an indexed path for /impact or a task for /context.")
+            if not self.work.edits:
+                self.refresh()
+            if cmd == "/impact":
+                print(safe_display(self.work.index().dependencies().describe(arg)))
+            else:
+                from .focus import snippets
+                from .index import context
+                print(safe_display(snippets(self.work, arg) or context(self.work, arg) or "No matches."))
         elif cmd == "/index":
             if not self.work.edits:
                 self.refresh()

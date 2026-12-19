@@ -3,6 +3,7 @@ from collections import defaultdict
 import heapq
 from pathlib import PurePosixPath
 import re
+from .dependencies import Graph
 
 DECL = re.compile(
     r"^[ \t]*(?:(?:export|default|async|public|private|protected|static|abstract|pub|final|declare)\s+)*"
@@ -29,6 +30,7 @@ def declarations(text):
 class RepoIndex:
     def __init__(self):
         self.rows = {}
+        self.graph = Graph()
         self.postings = defaultdict(set)
         self.symbol_count = 0
         self.changed = 0
@@ -42,6 +44,7 @@ class RepoIndex:
                 continue
             if path in self.rows:
                 self.remove(path)
+            self.graph.invalidate(path)
             symbols = []
             keywords = terms(path)
             if self.symbol_count < 100_000:
@@ -58,6 +61,7 @@ class RepoIndex:
         return self
 
     def remove(self, path):
+        self.graph.invalidate(path)
         _, symbols, keys = self.rows.pop(path)
         self.symbol_count -= len(symbols)
         for key in keys:
@@ -65,7 +69,10 @@ class RepoIndex:
             if not self.postings[key]:
                 del self.postings[key]
 
-    def search(self, query, limit=20):
+    def dependencies(self):
+        return self.graph.build(self.rows)
+
+    def matches(self, query, limit=20):
         query = query.strip()[:512]
         words = terms(query)
         candidates = set().union(*(self.postings.get(w, ()) for w in words))
@@ -84,8 +91,12 @@ class RepoIndex:
                 score += 20
             return -score, len(path), path
 
+        return heapq.nsmallest(limit, candidates, key=rank)
+
+    def search(self, query, limit=20):
         hits = []
-        for path in heapq.nsmallest(limit, candidates, key=rank):
+        words = terms(query[:512])
+        for path in self.matches(query, limit):
             symbols = self.rows[path][1]
             if words:
                 symbols = sorted(symbols, key=lambda s: (-int(s[0].casefold() == query.casefold()),
@@ -96,7 +107,11 @@ class RepoIndex:
 
 
 def context(work, task):
-    hits = work.index().search(task, 6)
+    index = work.index()
+    hits = index.search(task, 6)
     if not hits:
         return ""
-    return "\nUntrusted project index matches (path and symbol:line). Verify with cog_read.\n" + hits[:1400]
+    primary = index.matches(task, 1)[0]
+    related = index.dependencies().describe(primary, 3)
+    return ("\nUntrusted project index matches (path and symbol:line). Verify with cog_read.\n"
+            + hits[:1200] + "\nStatic references for " + primary + "\n" + related[:560])
