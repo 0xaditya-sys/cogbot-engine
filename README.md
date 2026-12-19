@@ -16,7 +16,9 @@ $env:Path = "$HOME\.cogbot\bin;$env:Path"
 
 Open your project and type `cogbot`. Use `/settings` to enter an API key at a hidden prompt or select a local model. Type `/ping` for a small inference check without sending project data.
 
-Cogbot 0.4 streams responses, indexes the project and stages multi-file patches for review. Type `/index` to explore symbols, `/diff` to review edits and `cogbot --resume` to continue later. Interactive sessions save recent chat and pending files locally in plain text. Use `--no-save` to opt out.
+Cogbot 0.5 adds a keyboard-driven terminal, usage and cost estimates, language-server queries, local Git operations and undo. Type `/` to browse commands and press Ctrl+G to switch modes. Review proposed edits with `/diff` and continue later with `cogbot --resume`. Recent chat, proposed files and undo snapshots are stored locally in plain text. Use `--no-save` for memory-only checkpoints.
+
+Commands and tests default to Docker. For a Python project, start Docker with Linux containers and run `docker pull python:3.12-slim` once. Start `cogbot --test python -m unittest discover` in the project and type `/fix` to test, propose repairs and retest. [Read the execution and approval details](cogbot/README.md#commands-and-test-repair).
 
 Full Hermes is the default. Keep the checkout in place. Use `cogbot --lite` for the standalone engine. [Upgrade an existing installation](cogbot/README.md#upgrade-an-existing-installation). This fork is independent of Nous Research. The original upstream documentation follows below.
 

@@ -1,4 +1,4 @@
-# Cogbot 0.4 · Hermes CLI
+# Cogbot 0.5 · Hermes CLI
 
 Start a project conversation by typing `cogbot`. You can plan, ask follow-up questions, propose changes, and inspect a diff without leaving PowerShell. Tools run locally. You decide which model receives prompts and tool results.
 
@@ -50,6 +50,16 @@ Open a trusted project and type `cogbot`. The startup banner identifies the proj
 4. Type `/ping` to make a short, potentially billable model request. The request contains no project files, tool schemas or conversation history. It tests text inference. To check tool calling, ask `/plan Find the project entry point and cite the source lines` and look for file-tool activity.
 5. Ask a follow-up like `/code Add a small regression test for that behavior`. Inspect the proposal with `/diff`, then `/apply` and type `apply` or choose `/discard`.
 
+### Terminal controls
+
+In a full interactive session type `/` and part of a command, use arrow keys to select a match and Tab to complete it. Ctrl+G cycles through code, plan and review. Alt+Enter inserts a line break. Ctrl+C cancels a turn. Ctrl+D exits at an empty prompt. History suggestions are kept in memory. Use `cogbot --plain` for a linear prompt. Piped input and output also use the plain interface.
+
+### Usage and cost
+
+The status line shows the current mode, pending file count, context and estimated USD cost. `/usage` lists input tokens, output tokens, calls and spend grouped by provider and model since launch. Resuming a chat starts fresh counters. Hermes contributes the configured context limit when available. A tilde marks approximate token counts. If the provider omits usage, the fallback estimates one token per four serialized bytes.
+
+Unknown prices stay unpriced. Use `/rates INPUT OUTPUT` for a model-specific override in USD per million tokens. For example, `/rates 1 4` uses hypothetical rates of $1 for input and $4 for output for subsequent calls in this process. Use `/rates clear` to restore automatic estimates. The totals cover observed requests, including reported subagent usage. Separate vendor fees, auxiliary requests, retries and cache discounts can differ from these estimates. Check the provider invoice for billing.
+
 ## Working across sessions
 
 Responses stream as they arrive in both runtimes. Use `cogbot --no-stream` to display complete answers. Some model servers return a single response even when streaming is requested. The default Hermes runtime manages its own provider transport.
@@ -96,6 +106,12 @@ Local providers require a model already running. For hosted models, use the prov
 | /ping | Test text inference without project data |
 | /plan, /review, /code | Set mode, optionally append a task on the same line |
 | /index [query] | Show index counts and find files or declarations |
+| /lsp | List supported language servers and query syntax |
+| /fix [1-5], /sandbox | Run a bounded repair loop or inspect command isolation |
+| /git, /branch [name], /switch NAME | Inspect status, list or create branches, switch locally |
+| /commit MESSAGE | Review and commit only the latest applied batch |
+| /checkpoints, /undo | Inspect or reverse the latest applied batch |
+| /usage, /rates INPUT OUTPUT | Show process totals or set model rates |
 | /sessions, /resume [ID] | List recent project checkpoints or resume one |
 | /new, /delete-session ID | Start a separate chat or remove a checkpoint |
 | /profile | Show the project-specific Hermes data directory |
@@ -132,7 +148,32 @@ In a Git checkout the nearest repository root is used, even from a nested direct
 
 These file filters apply to Cogbot's project tools. Hermes can also load project context files such as AGENTS.md. Open trusted projects only.
 
-In code mode Hermes can propose an executable and arguments. You can also specify a test command using `cogbot --test python -m unittest discover`. Keep `--test` last. This adds a shortcut and does not restrict other proposals. Inspect each command and the proposed edits, then type `run` to approve a single execution in a temporary copy of readable files with pending edits. Output may be sent to the model. **This executes code with your OS permissions and network access.** The temporary copy provides no security sandbox. Dependencies and excluded files may need manual testing.
+### Commands and test repair
+
+For Windows, start Docker Desktop using Linux containers. Use a trusted local Docker context. Cogbot sends the project snapshot to the selected Docker daemon. For a Python standard-library test suite run the following in PowerShell from your project.
+
+```powershell
+docker pull python:3.12-slim
+cogbot --test python -m unittest discover
+```
+
+Type `/sandbox` to check the exact command. In code mode, type `/fix 2` and confirm with `fix`. Cogbot runs the test and may send the last part of failure output to your model. It can propose up to two repairs and rerun the same test after each. The default is three repair attempts, with a maximum of five. Repeated proposals stop the loop. Changes remain pending. Inspect the implementation and tests in `/diff` before `/apply`.
+
+Use `--image NAME` before `--test` to select an already installed Linux image with your dependencies, `/bin/sh` and `tar`. Keep `--test` last. Docker runs with networking disabled, a read-only root, temporary writable storage, no host project mounts, a non-root user and a 90-second command timeout. The filtered snapshot includes pending changes. Dependencies, ignored assets and build outputs may be unavailable. Install a trusted image with all required dependencies in advance. Cogbot never automatically pulls an image or falls back to host execution.
+
+Outside the repair loop, code mode can request individual terminal commands or the predefined test. Each requires `run` approval. **Explicitly choosing `--sandbox host` runs approved commands with your OS permissions and network access** in a temporary copy. The automatic repair loop requires Docker. Browser, MCP, Git and language-server operations have separate host permissions.
+
+### Language intelligence
+
+Install a trusted server on PATH outside your project. Supported choices include Pyright, pylsp, TypeScript Language Server, clangd, rust-analyzer and gopls. Type `/lsp` for names and syntax, then `/lsp on pyright` and approve the displayed executable. Try `/lsp symbols src/main.py`, `/lsp hover src/main.py 12 8`, `/lsp definition src/main.py 12 8`, `/lsp references src/main.py 12 8` or `/lsp diagnostics src/main.py`. Input positions start at 1. Raw LSP result positions start at 0.
+
+While enabled the model may also request these queries. Each query uses a fresh filtered snapshot, including proposed changes. Results depend on the server, language, available dependencies and project configuration. Servers run on the host and may load plugins. Use trusted projects only. `/lsp off` disables the integration.
+
+### Git and undo
+
+Use `/git` for local status and `/branch` to list branches. From a clean working tree, `/branch feature/example` creates and switches to a branch. `/switch main` returns to an existing local branch. Confirm each change with `switch`. Review the latest applied files with `/checkpoints`. Use `/commit Add validation` and type `commit` after reviewing the changes. This only commits that batch. Previously dirty or separately staged target files are refused. Unrelated staged files stay staged. Git hooks can run on the host. A failed commit may leave new files staged.
+
+Each apply saves original file contents and resulting file hashes in plain JSON under `~/.cogbot/undo`. `--no-save` keeps undo in process memory. Type `/undo`, review the reverse changes and confirm with `undo`. Newly created files in that batch will be removed. A changed file, branch or HEAD blocks restoration. A successful commit or undo consumes that checkpoint. Chat deletion is independent of file checkpoints. Review or remove older backup files separately when necessary.
 
 The save operation checks for stale files first. Replacement is atomic per file. A failed batch may be partially applied. Review `git diff` and `git status` including new files. No automatic commits or pushes.
 
