@@ -97,13 +97,21 @@ def syntax_unit(source, lang):
         if kind in DEFINITIONS:
             name = value(node.child_by_field_name("name"))
             if name and len(unit.defs) < 512:
-                scope = (scope + "." + name).lstrip(".")
+                declared = (scope + "." + name).lstrip(".")
+                # A normal initializer executes in its enclosing function.
+                # Keep arrow/function values as named call graph nodes.
+                if kind == "variable_declarator" and scope:
+                    initial = node.child_by_field_name("value")
+                    if initial and initial.type in ("arrow_function", "function_expression", "generator_function"):
+                        scope = declared
+                else:
+                    scope = declared
                 parent = node.parent
                 if parent and parent.type in ("lexical_declaration", "variable_declaration"):
                     node_start = parent.start_point.row
                 else:
                     node_start = node.start_point.row
-                unit.defs.append(Symbol(scope, node_start+1, node.end_point.row+1, kind))
+                unit.defs.append(Symbol(declared, node_start+1, node.end_point.row+1, kind))
         elif kind == "impl_item":
             scope = value(node.child_by_field_name("type"))
         elif kind in ("call_expression", "new_expression") and len(unit.calls) < 2048:

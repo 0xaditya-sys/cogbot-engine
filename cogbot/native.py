@@ -389,11 +389,8 @@ def structured(base, tools, opts, grounded, names, paths, required=(), *, task=N
     cls = proposals.constrained(base, paths, coordinated.SCHEMA if pair else schema)
     prompt = proposals.SLOTS_PROMPT if slots else proposals.PROMPT
     distinct = pair and coordinated.changes_both(task)
-    wrapper = coordinated.forwarder(pair) if distinct else None
-    if wrapper:
-        prompt = coordinated.TRANSFORM
-        grounded = coordinated.transform_request(pair, wrapper, task) + "\nUser request\n" + (step or task)
-    elif pair:
+    wrapper = None
+    if pair:
         prompt = coordinated.PROMPT
         instructions = coordinated.paired_request(pair, task) if distinct else coordinated.describe(pair)
         grounded = instructions + "\n\nUser request\n" + (step or task)
@@ -430,6 +427,15 @@ def structured(base, tools, opts, grounded, names, paths, required=(), *, task=N
                     return "No edits staged. " + str(exc)[:400]
                 if isinstance(exc, coordinated.Incomplete):
                     partial = content
+                if distinct:
+                    wrapper = coordinated.forwarder(pair)
+                    if wrapper:
+                        prompt = coordinated.TRANSFORM
+                        grounded = coordinated.transform_request(pair, wrapper, task) + "\nUser request\n" + (step or task)
+                        feedback = ("\nThe first proposal failed validation: " + str(exc)[:300] +
+                                    "\nThe original call is now supplied. Return the complete implementation "
+                                    "body plus a caller expression that uses result.")
+                        continue
                 feedback = (
                     "\nRejected proposal (untrusted data): " + content[:1200] +
                     "\nValidation failed: " + str(exc)[:400] +

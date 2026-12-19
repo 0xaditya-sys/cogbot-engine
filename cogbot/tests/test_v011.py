@@ -45,7 +45,7 @@ class MultiFile(unittest.TestCase):
             self.assertIn("words[0]", (self.root / "formatter.py").read_text())
 
     def test_simple_wrapper_preserves_delegation_by_construction(self):
-        self.transaction((FIRST, "result.upper()"))
+        self.transaction((FIRST, ""), ("", "result.upper()"))
         code = self.work.edits["view.py"]
         self.assertIn("result = formatter.joined(words)", code)
         self.assertIn("return result.upper()", code)

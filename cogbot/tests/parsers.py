@@ -58,6 +58,14 @@ for case in CASES:
         projection = wrapper.transform("result + 1")
         code = pair[1].replacement(projection)
         assert code.count(wrapper.call) == 1 and "result + 1" in code
+        # Verify a local binding preserves the actual graph edge too.
+        changed = files.copy()
+        impl, caller = pair
+        changed[caller.path] = files[caller.path].replace(caller.source, code)
+        graph = RepoIndex().update(changed).calls()
+        origin, = graph.lookup(caller.path + ":" + caller.name)
+        target, = graph.lookup(impl.path + ":" + impl.name)
+        assert target in graph.out[origin], (case.name, origin, graph.out[origin])
     for fn in pair:
         body = fn.source[len(fn.header):].strip()
         if case.ext != "py":
@@ -102,3 +110,14 @@ for path, caller, before, after in (
         work.edits[caller] = files[caller].replace(before, after)
         assert not contracts.dangling_calls(work), path
 print("Cross-file rename checks passed in TypeScript, JavaScript, Go and Rust.")
+
+for ext in ("js", "ts"):
+    idx = RepoIndex().update({
+        "lib." + ext: "export function calc(x) { return x; }",
+        "view." + ext: 'import {calc} from "./lib"; export function show(x) { '
+                       'const result = calc(x); const later = () => calc(x); return result; }',
+    })
+    graph = idx.calls()
+    target, = graph.lookup("calc")
+    assert {s.name for s in graph.incoming[target]} == {"show", "show.later"}
+print("Bound return values preserve the caller and nested arrow functions retain their own scope.")
