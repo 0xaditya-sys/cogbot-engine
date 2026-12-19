@@ -1,4 +1,4 @@
-"""Model-visible tools. All writes are proposals. Tests need a user-supplied command."""
+"""Model-visible tools. All writes are proposals. Test shortcuts need a user-supplied command."""
 import json
 from pathlib import Path
 import os

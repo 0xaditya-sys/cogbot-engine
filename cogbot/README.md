@@ -1,4 +1,4 @@
-# Cogbot 0.3 · Hermes CLI
+# Cogbot 0.4 · Hermes CLI
 
 Start a project conversation by typing `cogbot`. You can plan, ask follow-up questions, propose changes, and inspect a diff without leaving PowerShell. Tools run locally. You decide which model receives prompts and tool results.
 
@@ -13,7 +13,7 @@ $env:Path = "$HOME\.cogbot\bin;$env:Path"
 cogbot --version
 ```
 
-## Upgrade from 0.2
+## Upgrade an existing installation
 
 Run these commands from the root of your existing Cogbot checkout on main. The conditional step expands an older sparse checkout. The installer keeps the saved provider settings and Windows credentials.
 
@@ -42,13 +42,26 @@ cogbot --version
 
 ## First session
 
-Open a trusted project and type `cogbot`. The startup banner identifies the project and how many files are available. The default mode is **code**, which stages proposals in memory. Nothing is sent to a model on startup.
+Open a trusted project and type `cogbot`. The startup banner identifies the project and how many files are available. The default mode is **code**, which stages proposals for review. Nothing is sent to a model on startup. Use `cogbot --no-save` if you want to disable local conversation checkpoints.
 
 1. Type `/settings` and pick a provider by number or name.
 2. For a hosted model, paste its API key only when the hidden prompt appears. For local models, enter the server port or accept the default.
 3. Type the model ID or enter `?` to fetch choices from the provider. Use a model that supports tool calls. Discovery may include non-chat models. If discovery fails, enter the ID manually.
 4. Type `/ping` to make a short, potentially billable model request. The request contains no project files, tool schemas or conversation history. It tests text inference. To check tool calling, ask `/plan Find the project entry point and cite the source lines` and look for file-tool activity.
 5. Ask a follow-up like `/code Add a small regression test for that behavior`. Inspect the proposal with `/diff`, then `/apply` and type `apply` or choose `/discard`.
+
+## Working across sessions
+
+Responses stream as they arrive in both runtimes. Use `cogbot --no-stream` to display complete answers. Some model servers return a single response even when streaming is requested. The default Hermes runtime manages its own provider transport.
+
+1. Try `/index handleLogin` to find matching paths and declarations. Ask a focused question about an implementation and its tests. Cogbot supplies a small list of relevant filenames, symbols and line numbers with the request. The model can query the index again and read individual files.
+2. In code mode, ask for a multi-file fix. Cogbot can stage exact unified diffs with several hunks and new files. Invalid context or an excluded path rejects the entire proposed patch. Renames, file deletions and binary patches are unsupported. Use `/diff` before approving.
+3. Exit with `/exit`. Run `cogbot --resume` from the same project to open the latest checkpoint, or use `/sessions` and `/resume ID` inside the CLI. You can also run `cogbot --resume ID`. Use the same provider, model, local port and untracked-file setting. If a pending file changed on disk, restoration stops and keeps the old checkpoint.
+4. Check the restored diff, then use `/apply` and type `apply`. Resuming grants no tool approvals and writes no project files. Use `/new` to keep the saved session and start a separate conversation.
+
+**Checkpoint privacy.** Cogbot saves up to 32 recent user/assistant pairs, the mode, model selection, and full text of pending proposals in plain JSON under `~/.cogbot/sessions` by project path. Sessions are limited to 4 MiB each. Raw tool transcripts, credentials and approvals have no fields in the checkpoint. Output and proposals can contain sensitive data. Secret detection is heuristic. A failed save leaves the previous checkpoint in place. Use `--no-save` for sensitive projects. Hermes logs, explicit project memory and provider retention are separate.
+
+The path and declaration index lives in memory for the command's lifetime. It covers readable files and pending changes. Common declarations such as Python functions, TypeScript exports and Rust functions are recognized heuristically. Up to 200 declarations per file and about 100,000 per project are indexed. Use literal search for other cases. Between turns without pending edits, Cogbot checks file metadata and reuses unchanged content. Use `/refresh` to force a full reread, including after replacing files with preserved timestamps.
 
 ### Model routes
 
@@ -82,6 +95,9 @@ Local providers require a model already running. For hosted models, use the prov
 | /models FILTER | Browse available model IDs for the current provider |
 | /ping | Test text inference without project data |
 | /plan, /review, /code | Set mode, optionally append a task on the same line |
+| /index [query] | Show index counts and find files or declarations |
+| /sessions, /resume [ID] | List recent project checkpoints or resume one |
+| /new, /delete-session ID | Start a separate chat or remove a checkpoint |
 | /profile | Show the project-specific Hermes data directory |
 | /remember NOTE, /memory | Save a project note or show saved notes |
 | /memory remove TEXT | Delete a note by a unique substring |
@@ -89,9 +105,9 @@ Local providers require a model already running. For hosted models, use the prov
 | /mcp, /mcp connect, /mcp disconnect | Inspect, start or stop configured MCP servers |
 | /check | Offline credential and CI hygiene heuristics on the input snapshot |
 | /diff, /apply, /discard | Review, save or discard pending changes |
-| /refresh, /clear, /exit | Reload files, clear chat, or leave |
+| /refresh, /clear, /exit | Reload files, clear chat and its checkpoint, or leave |
 
-End a line with a backslash for multiline input. One-shot commands remain available, for example `cogbot plan "Explain startup"`, `cogbot check`, or `cogbot review "Check CI permissions"`.
+End a line with a backslash for multiline input. One-shot commands such as `cogbot plan "Explain startup"`, `cogbot check`, or `cogbot review "Check CI permissions"` do not create chat checkpoints. Both `/clear` and `/discard` remove the current chat checkpoint. Only `/discard` also drops pending edits from memory.
 
 ## Hermes in a project
 

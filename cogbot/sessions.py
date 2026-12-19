@@ -46,21 +46,34 @@ def listing(work):
         when = datetime.fromtimestamp(stamp / 1e9).strftime("%Y-%m-%d %H:%M")
         try:
             data = load(work, key)
-            provider, model = data["connection"][:2]
-            result.append(f"{key}   {when}   {provider}/{model}   {len(data['messages']) // 2} turns   "
+            provider, model, port, untracked = data["connection"]
+            scope = (f" port {port}" if port else "") + (" +untracked" if untracked else "")
+            result.append(f"{key}   {when}   {provider}/{model}{scope}   {len(data['messages']) // 2} turns   "
                           f"{len(data['pending'])} pending")
         except (ValueError, OSError, TypeError, KeyError):
             result.append(f"{key}   unreadable")
     return "\n".join(result) or "No saved sessions for this project."
 
 
-def sensitive(text, opts):
+def sensitive(data, opts):
     values = list(opts.keys.session.values())
     env = PROVIDERS[opts.provider][1]
     if env:
         active, _ = opts.keys.get(opts.provider, env)
         values.append(active)
-    return SECRET.search(text) or any(value and value in text for value in values)
+    # Scan original strings so escaping quotes during JSON encoding cannot hide a secret.
+    def strings(item):
+        if isinstance(item, str):
+            yield item
+        elif isinstance(item, list):
+            for value in item:
+                yield from strings(value)
+        elif isinstance(item, dict):
+            for key, value in item.items():
+                yield key
+                yield from strings(value)
+
+    return any(SECRET.search(text) or any(v and v in text for v in values) for text in strings(data))
 
 
 def save(work, opts, key, messages):
@@ -69,10 +82,9 @@ def save(work, opts, key, messages):
     data = {"version": 1, "project": folder(work).name, "connection": connection(opts),
             "mode": opts.mode, "messages": messages,
             "pending": {p: [digest(work.base.get(p)), text] for p, text in work.edits.items()}}
-    raw = json.dumps(data, ensure_ascii=False)
-    if sensitive(raw, opts):
+    if sensitive(data, opts):
         raise ValueError("Possible secret detected.")
-    payload = raw.encode()
+    payload = json.dumps(data, ensure_ascii=False).encode()
     if len(payload) > LIMIT:
         raise ValueError("Session exceeds 4 MiB.")
     target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -116,7 +128,7 @@ def restore(work, opts, key):
     if (not messages or len(messages) % 2 or len(messages) > 64
             or any(not isinstance(m, dict) or set(m) != {"role", "content"}
                    or m["role"] != ("assistant" if i % 2 else "user") or not isinstance(m["content"], str)
-                   for i, m in enumerate(messages)) or sensitive(json.dumps(data, ensure_ascii=False), opts)):
+                   for i, m in enumerate(messages)) or sensitive(data, opts)):
         raise ValueError("Invalid or sensitive session content.")
     try:
         for name, pair in data["pending"].items():

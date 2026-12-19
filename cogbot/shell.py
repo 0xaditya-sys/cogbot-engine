@@ -136,7 +136,8 @@ class Session:
         else:
             print("  Local sessions on · /sessions · --no-save to opt out")
         if opts.history or self.work.edits:
-            print(f"  Session  {len(opts.history)} messages · {len(self.work.edits)} pending files")
+            key = self.session_id or "unsaved"
+            print(f"  Session  {key} · {len(opts.history)} messages · {len(self.work.edits)} pending files")
         if self.work.git and not self.work.base and not opts.include_untracked:
             print("  No readable tracked files. Start with --include-untracked for new Git projects.")
 
@@ -163,8 +164,9 @@ class Session:
             raise
         output.finish(answer)
         pair = [{"role": "user", "content": task}, {"role": "assistant", "content": answer}]
-        self.messages = (self.messages + pair)[-64:]
-        self.checkpoint()
+        if not getattr(opts, "no_save", False):
+            self.messages = (self.messages + pair)[-64:]
+            self.checkpoint()
         if opts.runtime == "portable":
             opts.history.extend(pair)
             self.trim_history()
@@ -192,7 +194,7 @@ class Session:
             if self.work.edits and input("Discard pending changes and exit? [y/N] ").lower() not in ("yes", "y"):
                 return
             return True
-        if cmd in ("/settings", "/model", "/models", "/key") and self.work.edits:
+        if cmd in ("/settings", "/model", "/models", "/key", "/forget") and self.work.edits:
             raise ValueError("Review pending edits with /apply or /discard before changing connections.")
         if cmd in ("/sessions", "/resume", "/delete-session") and getattr(opts, "no_save", False):
             raise ValueError("Session storage disabled by --no-save.")

@@ -59,7 +59,7 @@ def assemble(response, emit, claude):
                 idx = event.get("index")
                 if kind == "content_block_start":
                     block = blocks[idx] = event["content_block"]
-                    if block["type"] == "text":
+                    if block["type"] == "text" and block.get("text"):
                         emit(block.get("text", ""))
                 elif kind == "content_block_delta":
                     delta = event["delta"]

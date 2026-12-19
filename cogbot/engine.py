@@ -18,7 +18,7 @@ def instructions(mode):
                      "and secure defaults. Prioritize remediation and regression coverage.",
            "code": "Prefer cog_patch for coordinated edits and cog_edit for small replacements. Use existing style. Add a regression "
                    "test when useful. Verify proposals and call cog_test if available. "
-                   "Edits are in memory until the user confirms. Never claim they are saved."}[mode]
+                   "Edits are proposals until the user confirms. Never claim they are saved."}[mode]
     )
 
 
