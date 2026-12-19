@@ -3,6 +3,7 @@ import os
 import re
 import shutil
 import sys
+import textwrap
 import unicodedata
 
 from . import __version__
@@ -72,10 +73,10 @@ def header(session, w):
     icon = ["   ▄  ▄   ", " ▟██████▙ ", " ██ ▀▀ ██ ", " ▀█▄▄▄▄█▀ "]
     left = [title + "  " + ver, paint(fit(project, w - 35), BRIGHT),
             fit(model, w - 35), paint(fit(info, w - 35), MUTED)]
-    right = [paint("QUICK START", MUTED), "/plan   Explore code", "/fix    Repair tests", "/resume Open a chat"]
+    right = [paint("QUICK START", MUTED), "/plan    Explore code", "/fix     Repair tests", "/resume  Open a chat"]
     lines = [rule]
     for a, b, c in zip(icon, left, right):
-        lines.append(row(paint(a, MINT) + "  " + b, c.ljust(21) if not ESC.search(c) else c + " " * 10, w))
+        lines.append(row(paint(a, MINT) + "  " + b, c + " " * (21 - size(c)), w))
     lines.append(rule)
     return lines
 
@@ -94,28 +95,30 @@ def show_diff(work):
     if rich:
         print(paint(f"\n  REVIEW   {len(work.edits)} file(s)", "1;" + MINT))
     old = new = 0
+    remaining = 0
     for raw in work.diff():
         line = safe_display(raw.removesuffix("\n").removesuffix("\r")).expandtabs(4)
         if not rich:
             print(line)
             continue
-        match = re.match(r"@@ -(\d+).*? \+(\d+)", line)
+        match = re.match(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))?", line)
         if match:
-            old, new = map(int, match.groups())
+            old, removed, new, added = map(int, match.groups("1"))
+            remaining = removed + added
             print(paint("  " + line, MUTED))
-        elif line.startswith(("--- ", "+++ ")) and old == new == 0:
+        elif not remaining and line.startswith(("--- ", "+++ ")):
             print(paint("  " + line, BRIGHT))
         elif line.startswith(("-", "+", " ")):
             sign = line[0]
             number = old if sign == "-" else new
             style = RED if sign == "-" else MINT if sign == "+" else "0"
             print(paint(f"{number:5}   ", MUTED) + paint(line, style))
+            remaining -= 2 if sign == " " else 1
             old += sign != "+"
             new += sign != "-"
         else:
             print(paint("  " + line, MUTED))
-        if raw.startswith("--- a/") or raw.startswith("--- /dev/null"):
-            old = new = 0
+
 
 
 def activity(name, detail=""):
@@ -125,6 +128,34 @@ def activity(name, detail=""):
               file=sys.stderr, flush=True)
     else:
         print(safe_display(f"  · {name} {detail}"), file=sys.stderr)
+
+
+def commands(help_text):
+    for line in help_text.splitlines():
+        match = re.match(r"^(/.*?) {2,}([^/ ].*)$", line.strip())
+        if match:
+            yield match.groups()
+
+
+def help_panel(text):
+    if not interactive():
+        print(text)
+        return
+    sections = {"/settings": "MODEL", "/plan": "WORKSPACE", "/sessions": "HISTORY",
+                "/fix": "EXECUTION", "/git": "VERSION CONTROL", "/lsp": "TOOLS"}
+    for labels, desc in commands(text):
+        title = sections.get(labels.split()[0])
+        if title:
+            print(paint("\n  " + title, "1;" + MINT))
+        if width() < 55:
+            print(paint("  " + labels, BRIGHT))
+            print(paint(textwrap.fill(desc, width(), initial_indent="    ", subsequent_indent="    "), MUTED))
+        else:
+            wrapped = textwrap.wrap(desc, width() - 30)
+            print(paint("  " + labels.ljust(28), BRIGHT) + paint(wrapped[0], MUTED))
+            for line in wrapped[1:]:
+                print(" " * 30 + paint(line, MUTED))
+    print(paint("\n  Ctrl+C cancels a turn. Use /key for hidden key entry.", MUTED))
 
 
 class Composer:
@@ -141,14 +172,8 @@ class Composer:
             from prompt_toolkit.styles import Style
         except ImportError:
             return
-        entries = {}
-        for line in help_text.splitlines():
-            if not line.strip().startswith("/"):
-                continue
-            parts = re.split(r"  +", line.strip(), maxsplit=1)
-            if len(parts) == 2:
-                for name in re.findall(r"/[\w-]+", parts[0]):
-                    entries[name] = parts[1]
+        entries = {name: desc for labels, desc in commands(help_text)
+                   for name in re.findall(r"/[\w-]+", labels)}
 
         class Commands(Completer):
             def get_completions(self, document, complete_event):
@@ -187,6 +212,6 @@ class Composer:
             return input(f"\n{self.session.opts.mode} > ")
         print(paint("\n" + "─" * width(), MUTED))
         if self.editor:
-            return self.editor.prompt([("class:prompt", "  ❯ ")])
+            return self.editor.prompt(lambda: [("class:prompt", f"  {self.session.opts.mode}  ❯ ")])
         print(footer(self.session))
         return input("  ❯ ")

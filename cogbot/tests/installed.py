@@ -48,6 +48,11 @@ class Model(BaseHTTPRequestHandler):
         reply = {"role": "assistant", "content": "Test completed"}
         if "stream-probe" in str(messages[-1]):
             reply["content"] = "stream-finish"
+        if messages[-1]["role"] == "user" and "AssertionError" in str(messages[-1]):
+            reply.update(content=None, tool_calls=[{
+                "type": "function", "id": "call_repair", "function": {
+                    "name": "cog_edit", "arguments": json.dumps({
+                        "path": "example.py", "old": "return x", "new": "return x * 2"})}}])
         if messages[-1]["role"] == "user" and "patch-sample" in str(messages[-1]):
             diff = "--- a/main.py\n+++ b/main.py\n@@ -1 +1 @@\n-def greet(): pass\n+def greet(): return 1\n"
             reply.update(content=None, tool_calls=[{
@@ -106,7 +111,7 @@ with tempfile.TemporaryDirectory() as temp, ThreadingHTTPServer(("127.0.0.1", 0)
 
     first = chat("/rates 1 2\n/remember Use short comments\n/skills cogbot-regression\ninspect-sample\n/plan follow-up\n/usage")
     assert "Saved project memory" in first and "hermes  /  code" in first
-    assert "Usage this launch" in first and "calls" in first and " in " in first
+    assert "Usage this launch" in first and "300 in" in first and "$0.000360" in first
     assert "Inspect related code" in first, first
     assert any("Use short comments" in str(d["messages"]) for d in seen), "Memory missing from prompt"
     assert any("unique-file-result" in str(d["messages"]) for d in seen), "Missing native tool result"
@@ -142,5 +147,11 @@ with tempfile.TemporaryDirectory() as temp, ThreadingHTTPServer(("127.0.0.1", 0)
         for data in requests:
             assert {t["function"]["name"] for t in data["tools"]} == {
                 "cog_index", "cog_files", "cog_read", "cog_search", "cog_checks"}
+    if os.getenv("COGBOT_LIVE_DOCKER"):
+        calls = [d for d in seen if "AssertionError" in str(d["messages"])]
+        assert len(calls) >= 2, "Missing Hermes repair or follow-up"
+        for call in calls:
+            assert {t["function"]["name"] for t in call["tools"]} == {
+                "cog_index", "cog_files", "cog_read", "cog_search", "cog_checks", "cog_edit", "cog_patch"}
     server.shutdown()
     print("Installed full Hermes and lightweight CLI passed.")

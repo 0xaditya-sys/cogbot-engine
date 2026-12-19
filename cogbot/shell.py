@@ -25,8 +25,8 @@ HELP = """
   /remember NOTE            Store a project convention for future sessions
   /memory [remove TEXT]     Read notes or remove a unique matching note
   /skills [NAME]            List or view reusable skills
-  /mcp [connect|disconnect] Manage trusted tools for this project
-  /index [query]           Show indexed files and symbols
+  /mcp [connect|disconnect]  Manage trusted tools for this project
+  /index [query]            Show indexed files and symbols
   /sessions  /resume [id]   List or reopen saved sessions in this project
   /new  /delete-session ID  Start fresh or delete a saved checkpoint
   /fix [1-5]                Run tests, repair and retest in Docker
@@ -250,7 +250,7 @@ class Session:
             print(f"{len(index.rows)} files · {index.symbol_count} symbols · {self.work.reused} files reused")
             print(safe_display(index.search(arg) or "No matches."))
         elif cmd == "/help":
-            print(HELP)
+            ui.help_panel(HELP)
         elif cmd == "/settings" or (cmd == "/model" and not arg):
             choose(opts, *settings.configure(opts))
             if not opts.history:

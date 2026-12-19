@@ -1,5 +1,6 @@
 """Run inside the installer's locked interpreter with a temporary local MCP server."""
 import json
+import os
 from pathlib import Path
 import sys
 from types import SimpleNamespace
@@ -70,6 +71,22 @@ for line in sys.stdin:
         mcp("disconnect")
     assert not any(n.startswith("cog_mcp_") for n in native.register_full(tools, opts, AIAgent))
     print("Local MCP, approval boundaries and parallel Hermes workers passed.")
+    if os.getenv("COGBOT_LIVE_DOCKER"):
+        from cogbot.shell import Session
+        from cogbot import runner
+        src = work.root / "example.py"
+        src.write_text("def double(x): return x\n")
+        (work.root / "check.py").write_text("from example import double\nassert double(4) == 8\n")
+        opts.repo, opts.include_untracked, opts.no_save = work.root, False, True
+        opts.test = ["python", "check.py"]
+        chat = Session(opts)
+        chat.refresh()
+        with patch.object(runner, "authorize") as approval, patch.object(runner, "execute", wraps=runner.execute) as run:
+            chat.handle("/fix 2")
+            assert run.call_count == 2 and approval.call_count == 1
+        assert "x * 2" in chat.work.edits["example.py"] and "x * 2" not in src.read_text()
+        assert runner.execute(chat.work, opts.test, approved=True)[0] == 0
+        print("Full Hermes repair and live Docker retest passed.")
 
 
 if __name__ == "__main__":
