@@ -20,7 +20,7 @@ jobs:
     env:
       PYTHONUTF8: '1'
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
           sparse-checkout: |
@@ -31,6 +31,11 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: |
+          if (Get-Command py.exe -ErrorAction SilentlyContinue) {
+            & py.exe -3 --version
+            & py.exe -3 -m unittest discover -s cogbot/tests -v
+            if ($LASTEXITCODE -ne 0) { throw 'Installer interpreter failed tests' }
+          }
           .\cogbot\install.ps1
           if (-not (Get-Command cogbot -ErrorAction Stop)) { throw 'Missing launcher' }
           $project = Join-Path $env:RUNNER_TEMP 'Example Project'

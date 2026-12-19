@@ -63,7 +63,7 @@ class Fixture(unittest.TestCase):
 
     def test_path_guard(self):
         for path in ("../oops", "/tmp/oops", ".git/config", "C:/oops", "a\\b",
-                     ".env.local", "notes", "config.txt", "private.pem", "x\nhi"):
+                     ".env.local", "notes", "config.txt", "private.pem", "con.txt", "sub/LPT1", "x\nhi"):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 self.work.edit(path, "", "bad")
 

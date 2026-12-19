@@ -1,6 +1,7 @@
 """A bounded snapshot of project text files with an in-memory edit overlay."""
 import difflib
 import os
+import ntpath
 from pathlib import Path, PureWindowsPath
 import re
 import stat
@@ -24,6 +25,13 @@ def safe_display(value):
     return "".join(c if c.isprintable() or c in "\n\t" else ascii(c)[1:-1] for c in value)
 
 
+def reserved_name(part):
+    # ntpath implements Windows rules on all platforms starting with Python 3.13.
+    if hasattr(ntpath, "isreserved"):
+        return ntpath.isreserved(part)
+    return PureWindowsPath(part).is_reserved()
+
+
 def checked_path(root, name):
     parts = name.split("/")
     if (not name or "\\" in name or ":" in name or PureWindowsPath(name).drive
@@ -34,7 +42,7 @@ def checked_path(root, name):
         key = part.casefold()
         if (key in PRIVATE or key in {"", ".", ".."} or key.startswith(".env")
                 or key.endswith((".pem", ".key", ".p12", ".pfx", ".jks", ".", " "))
-                or PureWindowsPath(part).is_reserved()):
+                or reserved_name(part)):
             raise ValueError("excluded path")
         path = path / part
         if path.is_symlink() or getattr(path, "is_junction", lambda: False)():
