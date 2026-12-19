@@ -25,13 +25,37 @@ def profile(root):
 def activate(work):
     home = profile(work.root)
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # Expose the exact approved schemas instead of a generic search dispatcher.
+    defaults = """tools:
+  tool_search:
+    enabled: "off"
+compression:
+  enabled: true
+mcp_servers: {}
+"""
+    skill = """---
+name: cogbot-regression
+description: Reproduce a project bug and produce a small verified regression fix.
+---
+Inspect related code and tests. Describe the failing condition before editing.
+Add a narrow regression test and make the smallest matching fix. Request a
+focused test run, then report the diff, observed results and unverified risks.
+"""
+    for path, content in ((home / "config.yaml", defaults),
+                          (home / "skills" / "cogbot-regression" / "SKILL.md", skill)):
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        try:
+            with path.open("x", encoding="utf-8") as file:
+                file.write(content)
+        except FileExistsError:
+            pass
     os.environ["HERMES_HOME"] = str(home)
     return home
 
 
 def approve(label, details):
     with PROMPT_LOCK:
-        if not sys.stdin.isatty() or not sys.stderr.isatty():
+        if not all(s.isatty() for s in (sys.stdin, sys.stdout, sys.stderr)):
             return False
         print(safe_display(f"\n{label}\n{json.dumps(details, indent=2, ensure_ascii=True)}"), file=sys.stderr)
         try:
@@ -112,7 +136,7 @@ def run_agent(agent_cls, opts, work, task, prompt, names, *, child=False):
     actual = set(agent.valid_tool_names)
     if actual - names or not READ_TOOLS <= actual:
         raise RuntimeError(f"Hermes tool mismatch. Unexpected: {sorted(actual - names)}, "
-                           f"missing: {sorted(READ_TOOLS - actual)}")
+                           f"missing: {sorted(READ_TOOLS - actual)}. Check tools.tool_search.enabled in the profile config.")
     if not child and not actual.issuperset(names):
         raise RuntimeError("Missing Cogbot tools: " + ", ".join(sorted(names - actual)))
     if not agent.compression_enabled:
@@ -223,10 +247,11 @@ def register_full(tools, opts, agent_cls):
         add(cmd, lambda a, _: terminal(tools.work, a["argv"]))
         gated_native("skill_manage", "cog_skill_manage", "Change reusable project skills")
         gated_native("browser_exec", "cog_browser", "Run Hermes browser Python on the host with browser access")
-        for index, target in enumerate(getattr(opts, "mcp_names", [])):
+        for target in getattr(opts, "mcp_names", []):
             entry = registry.get_entry(target)
             if entry and entry.toolset.startswith("mcp-"):
-                gated_native(target, f"cog_mcp_{index}", f"Call MCP tool {target}")
+                suffix = hashlib.sha256(target.encode()).hexdigest()[:16]
+                gated_native(target, "cog_mcp_" + suffix, f"Call MCP tool {target}")
     create_custom_toolset("cogbot", "Approved personal coding tools", tools=sorted(names))
     return names
 
