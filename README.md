@@ -1,3 +1,20 @@
+# Cogbot Engine
+
+A personal coding and defensive security agent built on Hermes. Run it locally with open-weight models or connect a hosted model API. Inspect a project, plan a change, review defensive controls, and approve a diff before writing files.
+
+**[Cogbot quickstart, model setup and safety notes](cogbot/README.md)** · [Engine source](cogbot) · [Tests](cogbot/tests)
+
+```sh
+git clone --depth 1 https://github.com/0xaditya-sys/cogbot-engine.git
+cd cogbot-engine
+python -m cogbot providers
+python -m cogbot check --repo ../my-project
+```
+
+The portable runner needs Git and Python 3.11–3.14. Replace `../my-project` with your Git project. The Hermes launcher is documented in the quickstart. This fork is independent of Nous Research. The original project documentation follows below and its installation commands address upstream Hermes.
+
+---
+
 <p align="center">
   <img src="assets/banner.png" alt="Hermes Agent" width="100%">
 </p>

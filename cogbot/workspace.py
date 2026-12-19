@@ -1,0 +1,171 @@
+"""A bounded snapshot of tracked text files with an in-memory edit overlay."""
+import difflib
+import os
+from pathlib import Path, PureWindowsPath
+import re
+import stat
+import subprocess
+import tempfile
+import threading
+
+MAX_FILE = 512 * 1024
+MAX_TOTAL = 32 * 1024 * 1024
+PRIVATE = {".git", ".ssh", ".aws", ".gnupg", ".venv", "node_modules",
+           ".cogbot", ".npmrc", ".pypirc", ".netrc", ".git-credentials",
+           "id_rsa", "id_ed25519", "credentials.json", "secrets.json"}
+SECRET = re.compile(
+    r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----|"
+    r"\b(?:gh[pousr]_[\w]{30,}|github_pat_[\w]{30,}|sk-[\w-]{20,}|AKIA[A-Z0-9]{16})|"
+    r"""(?i:\b(?:api[_-]?key|password|secret|token)\b['"]?\s*[:=]\s*['"][^\s'"]{8,}['"])"""
+)
+
+
+def safe_display(value):
+    return "".join(c if c.isprintable() or c in "\n\t" else ascii(c)[1:-1] for c in value)
+
+
+def checked_path(root, name):
+    parts = name.split("/")
+    if (not name or "\\" in name or ":" in name or PureWindowsPath(name).drive
+            or any(not c.isprintable() for c in name)):
+        raise ValueError("invalid relative path")
+    path = root
+    for part in parts:
+        key = part.casefold()
+        if (key in PRIVATE or key in {"", ".", ".."} or key.startswith(".env")
+                or key.endswith((".pem", ".key", ".p12", ".pfx", ".jks", ".", " "))
+                or PureWindowsPath(part).is_reserved()):
+            raise ValueError("excluded path")
+        path = path / part
+        if path.is_symlink() or getattr(path, "is_junction", lambda: False)():
+            raise ValueError("linked path")
+    if not path.resolve().is_relative_to(root):
+        raise ValueError("outside workspace")
+    return path
+
+
+def findings(name, content):
+    for number, line in enumerate(content.splitlines(), 1):
+        if SECRET.search(line):
+            yield f"{name}:{number} possible embedded credential (content excluded)"
+        if name.startswith(".github/workflows/"):
+            if re.search(r"^\s*permissions:\s*write-all\b", line):
+                yield f"{name}:{number} prefer job-specific read/write permissions"
+            if re.search(r"^\s*-?\s*uses:\s*[^@\s]+@(?![0-9a-fA-F]{40}\b)", line):
+                yield f"{name}:{number} consider pinning this action to a commit"
+
+
+class Workspace:
+    def __init__(self, root):
+        self.root = Path(root).resolve(strict=True)
+        self.lock = threading.RLock()
+        self.base, self.edits, self.alerts = {}, {}, []
+        self.skipped = 0
+        cmd = ["git", "-c", "core.fsmonitor=false", "-C", str(self.root)]
+        prefix = subprocess.check_output(cmd + ["rev-parse", "--show-prefix"], timeout=10)
+        if prefix.strip():
+            raise ValueError("Choose the root of a Git working tree.")
+        tracked = subprocess.check_output(cmd + ["ls-files", "-z", "--cached"], timeout=30)
+        total = 0
+        for name in sorted(set(os.fsdecode(tracked).split("\0")) - {""}):
+            try:
+                path = checked_path(self.root, name)
+                meta = path.stat()
+                if not stat.S_ISREG(meta.st_mode) or meta.st_size > MAX_FILE or meta.st_nlink != 1:
+                    raise ValueError("large or nonregular file")
+                data = path.read_bytes()
+                if b"\0" in data or len(data) > MAX_FILE:
+                    raise ValueError("binary or large")
+                content = data.decode("utf-8")
+            except (OSError, ValueError):
+                self.skipped += 1
+                continue
+            self.alerts.extend(findings(name, content))
+            if SECRET.search(content) or total + len(data) > MAX_TOTAL:
+                self.skipped += 1
+                continue
+            self.base[name] = content
+            total += len(data)
+
+    def files(self):
+        return self.base | self.edits
+
+    def edit(self, path, old, new):
+        checked = checked_path(self.root, path)
+        current = self.files().get(path)
+        if current is None:
+            if not new:
+                raise ValueError("New files need content for review.")
+            for parent in checked.parents:
+                if parent == self.root:
+                    break
+                if parent.exists() and not parent.is_dir():
+                    raise ValueError("An ancestor is a file.")
+            for existing in self.edits:
+                other = existing.casefold()
+                key = path.casefold()
+                if other == key or other.startswith(key + "/") or key.startswith(other + "/"):
+                    raise ValueError("Conflicting proposal.")
+            if old or os.path.lexists(checked):
+                raise ValueError("Only a new path may be created with an empty old string.")
+            updated = new
+        else:
+            if not old or current.count(old) != 1:
+                raise ValueError("old must match exactly once. Read the file for more context.")
+            updated = current.replace(old, new, 1)
+        if SECRET.search(updated) or len(updated.encode()) > MAX_FILE or "\0" in updated:
+            raise ValueError("Refused possible credential, oversized or binary edit.")
+        if any(c != '\t' and c != '\r' and c != '\n' and not c.isprintable() for c in updated):
+            raise ValueError("Review invisible characters manually.")
+        if updated == self.base.get(path):
+            self.edits.pop(path, None)
+        else:
+            self.edits[path] = updated
+        return "Proposed in memory. Awaiting human review."
+
+    def diff(self):
+        for name, after in sorted(self.edits.items()):
+            before = self.base.get(name, "")
+            lines = difflib.unified_diff(
+                before.splitlines(True), after.splitlines(True),
+                "a/" + name if name in self.base else "/dev/null", "b/" + name)
+            for line in lines:
+                yield line if line.endswith("\n") else line + "\n\\ No newline at end of file\n"
+
+    def validate(self, name):
+        path = checked_path(self.root, name)
+        if name in self.base:
+            if (not path.is_file() or path.stat().st_nlink != 1 or
+                    path.stat().st_size > MAX_FILE or path.read_bytes() != self.base[name].encode()):
+                raise ValueError(f"{name} changed since it was read. Re-run Cogbot.")
+        elif os.path.lexists(path):
+            raise ValueError(f"{name} already exists")
+        return path
+
+    def apply(self):
+        # Check every precondition before the first write, then again per file.
+        for name in self.edits:
+            self.validate(name)
+        written = []
+        try:
+            for name, content in self.edits.items():
+                path = self.validate(name)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as fp:
+                    tmp = Path(fp.name)
+                    fp.write(content.encode())
+                try:
+                    self.validate(name)
+                    if name in self.base:
+                        tmp.chmod(stat.S_IMODE(path.stat().st_mode) & 0o777)
+                        os.replace(tmp, path)
+                    else:
+                        os.link(tmp, path)
+                    written.append(name)
+                finally:
+                    tmp.unlink(missing_ok=True)
+        except (OSError, ValueError) as exc:
+            raise RuntimeError(f"Apply stopped. Already written: {written}. {exc}") from exc
+        self.base.update(self.edits)
+        self.edits.clear()
+        return written
