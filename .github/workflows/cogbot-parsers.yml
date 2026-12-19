@@ -1,0 +1,23 @@
+name: Cogbot parsers
+on:
+  push:
+    branches: [cogbot-v0.8]
+    paths: ['.github/workflows/cogbot-parsers.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pins:
+    if: github.repository == '0xaditya-sys/cogbot-engine'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve available CPython 3.14 wheels and hashes for manual review
+        run: |
+          python - <<'PY'
+          import urllib.request, json, re
+          for name in ['tree-sitter','tree-sitter-javascript','tree-sitter-typescript','tree-sitter-go','tree-sitter-rust','numpy']:
+              with urllib.request.urlopen(f'https://pypi.org/pypi/{name}/json',timeout=15) as r:
+                  data=json.load(r)
+              files=[f for f in data['urls'] if re.search('-(cp314-cp314|cp3[0-9]+-abi3)-(manylinux|macosx|win)',f['filename']) and re.search('_(x86_64|arm64|amd64|aarch64|universal2)[.-]',f['filename'])]
+              print('WHEELS',name,data['info']['version'],[(f['filename'],f['digests']['sha256']) for f in files])
+          PY
