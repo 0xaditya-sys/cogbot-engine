@@ -16,8 +16,15 @@ def parse(source):
 def exports(source):
     result = {}
     for node in parse(source):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and not node.decorator_list:
-            result[node.name] = signature(node.args)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            result[node.name] = None if node.decorator_list else signature(node.args)
+        elif isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                result[alias.asname or alias.name] = None
+        elif isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    result[target.id] = None
         elif isinstance(node, ast.ClassDef):
             result[node.name] = None
     return result
@@ -41,7 +48,7 @@ def signature(args):
 
 
 def mismatches(path, source, modules, lost):
-    bindings = {}
+    bindings, removed = {}, set()
     body = parse(source)
     for node in body:
         if isinstance(node, ast.Import):
@@ -49,6 +56,7 @@ def mismatches(path, source, modules, lost):
                 name = alias.name.replace(".", "/")
                 if name in modules:
                     prefix = alias.asname or alias.name
+                    removed.update(prefix + "." + symbol for symbol in lost.get(name, ()))
                     for symbol, sig in modules[name].items():
                         bindings[prefix + "." + symbol] = sig
         elif isinstance(node, ast.ImportFrom) and node.module:
@@ -61,13 +69,16 @@ def mismatches(path, source, modules, lost):
                         yield f"{path} imports missing {name}.{alias.name}"
                 else:
                     bindings[alias.asname or alias.name] = modules[name][alias.name]
-    if not bindings:
+    if not bindings and not removed:
         return
     for statement in body:
         for call in ast.walk(statement):
             if not isinstance(call, ast.Call) or not isinstance(call.func, (ast.Name, ast.Attribute)):
                 continue
             name = ast.unparse(call.func)
+            if name in removed:
+                yield f"{path} calls missing {name}"
+                continue
             sig = bindings.get(name)
             if sig is None or any(isinstance(a, ast.Starred) for a in call.args) or any(
                     not kw.arg for kw in call.keywords):
@@ -93,7 +104,7 @@ def broken(work):
 
     def issues(snapshot):
         modules = {}
-        for path in paths:
+        for path in sorted(paths):
             if path in snapshot:
                 name = posixpath.splitext(path)[0].removesuffix("/__init__")
                 symbols = exports(snapshot[path])

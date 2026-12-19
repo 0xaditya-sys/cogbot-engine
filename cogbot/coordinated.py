@@ -4,6 +4,7 @@ from dataclasses import dataclass
 import json
 import re
 from textwrap import dedent, indent
+from pathlib import PurePosixPath
 
 from . import focus, proposals, syntax
 from .dependencies import test_path
@@ -31,10 +32,28 @@ class Function:
     header: str
     margin: str
 
+    def unwrap(self, body):
+        """Accept an echoed declaration only if it matches this exact function header."""
+        body = dedent(body.replace("\r\n", "\n").strip("\n")).strip("\n")
+        fence = re.fullmatch(r"\x60{3}\w*\n(.*)\n\x60{3}", body.strip(), re.S)
+        if fence:
+            body = fence[1]
+        headers = {self.header, self.header.removeprefix("export "), self.header.removeprefix("pub ")}
+        for header in headers:
+            if body.strip().startswith(header):
+                inner = body.strip()[len(header):]
+                if self.path.endswith(".py"):
+                    return dedent(inner.strip("\n")).strip()
+                if inner.endswith("}"):
+                    return dedent(inner[:-1].strip("\n")).strip()
+        return body.rstrip()
+
     def replacement(self, body):
         if not body.strip():
             return self.source
-        body = dedent(body.replace("\r\n", "\n").strip("\n")).rstrip()
+        body = self.unwrap(body)
+        if not body:
+            raise ValueError(f"Body of {self.name} was empty.")
         if self.path.endswith(".py"):
             new = self.header + "\n" + indent(body, self.margin)
         elif "\n" in body or "\n" in self.source:
@@ -42,6 +61,12 @@ class Function:
         else:
             new = self.header + " " + body.strip() + " }"
         # Reject scope escapes, new declarations and syntax errors before dispatch.
+        if not self.path.endswith(".py"):
+            from tree_sitter import Parser
+            lang = syntax.language(syntax.GRAMMARS[PurePosixPath(self.path).suffix])
+            root = Parser(lang).parse((new + "\n").encode()).root_node
+            if root.has_error or root.named_child_count != 1 or root.named_children[0].end_byte != len(new.encode()):
+                raise ValueError(f"Invalid or extra code outside {self.name}. Return only the body.")
         unit = syntax.parse(self.path, new + "\n", lambda _: ())
         roots = [s for s in unit.defs if "." not in s.name]
         nested = {"FunctionDef", "AsyncFunctionDef", "ClassDef", "function_declaration", "function_item"}
@@ -105,8 +130,11 @@ def pair(work, task, paths):
 
 
 def describe(pair):
-    return "Untrusted current functions\n" + "\n".join(
-        f"{key} in {fn.path}\n{fn.source}" for key, fn in zip(KEYS, pair))
+    return ("Return JSON with fields implementation and caller. Each is ONLY the replacement code "
+            "inside that function. Omit signatures, outer braces and Markdown. Include return where needed. "
+            "Use an empty string for an unchanged function. The caller must still invoke the implementation. "
+            "Apply separate behavior in each layer if requested.\nUntrusted current functions\n" +
+            "\n".join(f"{key} in {fn.path}\n{fn.source}" for key, fn in zip(KEYS, pair)))
 
 
 def accept(tools, content, pair, required):

@@ -114,7 +114,7 @@ def infer(work, opts, mode, prompt, goal):
     local.steps = min(opts.steps, 12)
     if mode == "plan":
         local.checklist = checklist(prompt.startswith(REVIEW))
-    elif proposals.requested(goal) and not re.search(r"(?i)\b(create|new file|add a file)\b", goal):
+    elif proposals.requested(goal) and not re.search(r"(?i)\b(create|new file|add a file|tests?|coverage)\b", goal):
         local.step_goal = goal
     tools = Tools(work, mode)
     tools.restrict()

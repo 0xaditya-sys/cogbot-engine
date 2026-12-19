@@ -57,6 +57,14 @@ for case in CASES:
         if case.ext != "py":
             body = body[:-1].strip()
         assert fn.replacement(body) == fn.source, fn
+        assert fn.replacement(fn.source) == fn.source, fn
+        if case.ext != "py":
+            try:
+                fn.replacement("return x; } extra(); {")
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("scope escape")
     if case.ext != "py":
         path = next(iter(files))
         try:

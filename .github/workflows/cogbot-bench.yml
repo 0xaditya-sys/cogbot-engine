@@ -1,4 +1,4 @@
-name: Cogbot benchmark
+name: Cogbot benchmark rerun
 on:
   push:
     branches: [cogbot-v0.9]

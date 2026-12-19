@@ -1,4 +1,4 @@
-# Cogbot 0.8 · Hermes CLI
+# Cogbot 0.9 · Hermes CLI
 
 Start a project conversation by typing `cogbot`. You can plan, ask follow-up questions, propose changes, and inspect a diff without leaving PowerShell. Tools run locally. You decide which model receives prompts and tool results.
 
@@ -102,6 +102,42 @@ A model can propose up to 12 ordered replacements together with `cog_batch`. Cog
 
 For a direct edit to one or two named files, full Hermes with Ollama can request a JSON proposal constrained to those paths. A small snapshot of up to four files can also use structured proposals when the inferred excerpts cover all paths. This fast path needs a matching source excerpt and file-only access or a simple change without a configured test or language server. It keeps raw proposal JSON out of streaming output. A rejected batch can get one correction attempt with validation feedback. A successful single replacement can instead use that second local call to review the proposed source. If review fails or undoes the entire proposal, the first valid change remains available. Start with `--steps 1` to limit the structured path to a single request. Ordinary code-mode conversations can get one file-only follow-up when a direct edit request returns a description or code block without staging a change. It uses the remaining turn budget and may use additional billable tokens with a hosted provider. Use plan or review mode for read-only questions.
 
+For two short top-level functions linked by an unambiguous call, the Ollama path can ask for just the function bodies. Cogbot reconstructs the signatures and checks that the caller still delegates to the implementation. A broken link rolls back the pair. Other scopes keep the general editing tools or exact replacement format. With the installed grammars, proposals that introduce a parse error in previously valid JavaScript, TypeScript, Go or Rust are rejected. Use `/impact` to look for newly broken direct Python imports and incompatible arguments. Static analysis can miss dynamic imports, decorators and indirect calls, or flag harmless changes involving aliases and shadowing.
+
+## Autonomous tasks
+
+Start in code mode with a selected model and no pending edits. To check a Python project, start Docker with Linux containers and prepare the test image. Choose an image with your dependencies installed. Put `--test` last.
+
+```powershell
+docker pull python:3.12-slim
+cogbot --test python -m unittest discover
+```
+
+```text
+/auto Fix checkout for empty orders. Return zero in the pricing module. Update the API to omit the handling fee on empty orders.
+/impact
+/diff
+/apply
+```
+
+For a detached local job use `/background` instead of `/auto`. You can exit the CLI and reopen it with the same settings and test command. The computer and model server must stay available. Replace `ID` with the 12-character task ID.
+
+```text
+/background Fix checkout for empty orders. Keep the pricing module and API consistent.
+/tasks
+/task ID
+/collect ID
+```
+
+- Write separate sentences or lines for independently testable requirements. Cogbot keeps the original goal, splits it into up to 24 items and asks the model for up to six ordered steps with acceptance checks. If the plan omits an item or cannot be parsed, it groups the original items in order. You can inspect the plan, progress, file count and evidence with `/task ID`.
+- Steps share one pending proposal. The model has file tools only. It cannot select the test command, invoke the host terminal or apply its changes. Existing recognized test inputs have the same protection as in `/solve`. With full Hermes and Ollama, short projects under 6,000 characters can provide the entire filtered snapshot for structured planning and review.
+- With `--test`, type `auto` to approve the displayed command for up to four isolated Docker runs. Each runs on the combined proposal with networking disabled. Hosted models also require confirmation and may charge for input and output. Failure details can go to the model. Host test mode is disabled for autonomous tasks.
+- A separate read-only turn checks each item. A supported item needs a positive model assessment and an exact line from the proposed additions. Missing or ambiguous evidence stays unresolved. The reviewer uses the same model and can be wrong. A matching line only establishes that the cited change exists. Check behavior with relevant tests.
+- Cogbot can attempt three repairs using test failures, nearby code, unresolved requirements and caller impact. It stops on repeated proposals and retains the best reviewed candidate, favoring passing tests. One launch or continuation allows up to 14 model turns of at most 12 steps each, also bounded by `--steps`. A two-hour time limit is checked between calls. The worker's usage is separate from the interactive process.
+- `ready` means the specified command passed, static checks reported no blocking issue and the reviewer supplied evidence for every item. `untested` means the review found support but no test command ran. `needs-review` means some checks remain unresolved. A passing suite only covers what it tested. Review every diff before applying.
+- Use `/cancel ID` to request a stop between calls. Use `/continue ID` in the foreground to resume from a completed turn after cancellation, interruption or a provider failure. Approvals expire at the end of the run. A stopped partial proposal can be inspected with `/collect ID`. Collection rechecks the branch, HEAD, readable snapshot, provider, model, runtime, port, project scope, Docker image and test command. Start fresh if the project changed.
+- Tasks are stored as local plain JSON under `~/.cogbot/tasks` by project, up to 4 MiB per task. They include the goal, plan, assessments and full pending file contents. A working session key is passed to the detached worker over a pipe. The checkpoint does not store keys, approvals or raw test logs. Sensitive text can still appear in source or summaries. `--no-save` disables these task commands. `/delete-task ID` removes a stopped task after confirmation. Chat and undo records are separate.
+
 ## Working across sessions
 
 Responses stream as they arrive in both runtimes. Use `cogbot --no-stream` to display complete answers. Some model servers return a single response even when streaming is requested. The default Hermes runtime manages its own provider transport.
@@ -150,6 +186,10 @@ Local providers require a model already running. For hosted models, use the prov
 | /map, /find DESCRIPTION | Inspect central files or search by concept |
 | /trace [PATH:]SYMBOL | Follow callers, call sites and callees |
 | /impact [PATH], /context TASK | Review pending callers, inspect dependencies or preview selected source |
+| /auto TASK, /background TASK | Plan, implement and check a proposal here or in a detached process |
+| /tasks, /task ID | Show recent tasks or inspect a plan and requirement evidence |
+| /cancel ID, /continue ID | Stop at a checkpoint or resume in the foreground |
+| /collect ID, /delete-task ID | Load a stopped proposal for review or remove a saved task |
 | /solve TASK | Propose and test an implementation with bounded repairs |
 | /index [query] | Show index counts and find files or declarations |
 | /lsp | List supported language servers and query syntax |
@@ -223,7 +263,7 @@ Use `/git` for local status and `/branch` to list branches. From a clean working
 
 Each apply saves original file contents and resulting file hashes in plain JSON under `~/.cogbot/undo`. `--no-save` keeps undo in process memory. Type `/undo`, review the reverse changes and confirm with `undo`. Newly created files in that batch will be removed. A changed file, branch or HEAD blocks restoration. A successful commit or undo consumes that checkpoint. Chat deletion is independent of file checkpoints. Review or remove older backup files separately when necessary.
 
-The save operation checks for stale files first. Replacement is atomic per file. A failed batch may be partially applied. Review `git diff` and `git status` including new files. No automatic commits or pushes.
+The save operation checks for stale files first. Replacement is atomic per file. Cogbot prepares recovery copies and attempts to roll back earlier writes if a later write fails. It preserves detected concurrent changes and reports paths that need manual recovery. A process crash or power loss can still leave a partial batch. Review `git diff` and `git status` including new files. No automatic commits or pushes.
 
 ## Development
 

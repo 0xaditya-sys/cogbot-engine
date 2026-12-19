@@ -214,6 +214,14 @@ class TaskTests(unittest.TestCase):
         self.assertEqual(len(self.work.edits), 2)
         self.assertTrue(self.work.edits["sale.py"].startswith("import price\ndef invoice(x):"))
 
+    def test_echoed_signature_is_checked_before_removal(self):
+        pair = coordinated.pair(self.work, "Fix invoice", list(self.work.base))
+        fn = pair[0]
+        self.assertEqual(fn.replacement(fn.source), fn.source)
+        self.assertEqual(fn.replacement("def total(x): return x + 1"), "def total(x):\n    return x + 1")
+        with self.assertRaises(ValueError):
+            fn.replacement("def total(x, y): return y")
+
     def test_static_import_and_arity_checks(self):
         self.work.edit("price.py", "total(x)", "total(x, y)")
         self.assertIn("incompatible", str(contracts.broken(self.work)))
@@ -222,6 +230,19 @@ class TaskTests(unittest.TestCase):
         self.work.base["another.py"] = "from price import total as charge\ncharge(1)"
         self.work.edit("price.py", "def total", "def amount")
         self.assertIn("imports missing price.total", str(contracts.broken(self.work)))
+
+    def test_namespace_rename_and_compatibility_alias(self):
+        self.work.edit("price.py", "def total", "def amount")
+        self.assertIn("sale.py calls missing price.total", contracts.broken(self.work))
+        self.work.edit("price.py", "return x", "return x\n\ntotal = amount")
+        self.assertFalse(contracts.broken(self.work))
+
+    def test_preexisting_problems_do_not_block_unrelated_edits(self):
+        self.work.base["sale.py"] = "import price as p\np.total(1, 2)\n"
+        self.work.edit("price.py", "return x", "return x * 2")
+        self.assertFalse(contracts.broken(self.work))
+        self.work.edit("price.py", "def total", "def amount")
+        self.assertIn("calls missing p.total", str(contracts.broken(self.work)))
 
     def test_apply_failure_rolls_back_and_keeps_diff(self):
         self.work.edit("new/helper.py", "", "note")
