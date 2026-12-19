@@ -16,9 +16,9 @@ Open a project and type `cogbot`. Setup asks for your provider, model, optional 
 
 [Linux and macOS](cogbot/README.md#install-on-linux-macos-or-wsl) · [Benchmark results and limitations](cogbot/BENCHMARKS.md)
 
-Cogbot 0.6 selects source excerpts for named files and symbols, handles line endings in edits, and rejects Python edits that introduce syntax errors. Type `/` to browse commands and press Ctrl+G to switch modes. Review proposed edits with `/diff` and continue later with `cogbot --resume`. Recent chat, proposed files and undo snapshots are stored locally in plain text. Use `--no-save` for memory-only checkpoints.
+Cogbot 0.7 stages related edits together, follows local imports, and can retry an unfulfilled change request. Use `/impact PATH` to inspect callers and tests or `/context TASK` to preview source selection. Type `/` to browse commands and press Ctrl+G to switch modes. Review proposed edits with `/diff` and continue later with `cogbot --resume`. Recent chat, proposed files and undo snapshots are stored locally in plain text. Use `--no-save` for memory-only checkpoints.
 
-Commands and tests default to Docker. For a Python project, start Docker with Linux containers and run `docker pull python:3.12-slim` once. Start `cogbot --test python -m unittest discover` in the project and type `/fix` to test, propose repairs and retest. [Read the execution and approval details](cogbot/README.md#commands-and-test-repair).
+Commands and tests default to Docker. For a Python project, start Docker with Linux containers and run `docker pull python:3.12-slim` once. Start `cogbot --test python -m unittest discover` in the project and use `/solve TASK` to implement a change and check the result, or `/fix` to repair an existing failure. [Read the execution and approval details](cogbot/README.md#commands-and-test-repair).
 
 Full Hermes is the default. Use `cogbot --lite` for the standalone engine. [Upgrade an existing installation](cogbot/README.md#upgrade-an-existing-installation). This fork is independent of Nous Research. The original upstream documentation follows below.
 

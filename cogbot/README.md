@@ -1,4 +1,4 @@
-# Cogbot 0.6 · Hermes CLI
+# Cogbot 0.7 · Hermes CLI
 
 Start a project conversation by typing `cogbot`. You can plan, ask follow-up questions, propose changes, and inspect a diff without leaving PowerShell. Tools run locally. You decide which model receives prompts and tool results.
 
@@ -46,7 +46,7 @@ Open a trusted project and type `cogbot`. The startup banner identifies the proj
 1. On the first interactive launch choose a provider by number or name. Use `/settings` later to switch models.
 2. For a hosted model, paste its API key only when the hidden prompt appears. For local models, enter the server port or accept the default.
 3. Type the model ID or enter `?` to fetch choices from the provider. Use a model that supports tool calls. Discovery may include non-chat models. If discovery fails, enter the ID manually.
-4. Choose `files` for model file tools only or `ask` to also expose configured integrations and approval-gated commands. Override for one launch with `--access files` or `--access ask`. Explicit user commands such as `/fix` have their own approvals. Choose the optional connection test or type `/ping` to make a short, potentially billable model request. The request contains no project files, tool schemas or conversation history. It tests text inference. To check tool calling, ask `/plan Find the project entry point and cite the source lines` and look for file-tool activity.
+4. Choose `files` for model file tools only or `ask` to also expose configured integrations and approval-gated commands. Override for one launch with `--access files` or `--access ask`. Explicit user commands such as `/fix` and `/solve` have their own approvals. Choose the optional connection test or type `/ping` to make a short, potentially billable model request. The request contains no project files, tool schemas or conversation history. It tests text inference. To check tool calling, ask `/plan Find the project entry point and cite the source lines` and look for file-tool activity.
 5. Ask a follow-up like `/code Add a small regression test for that behavior`. Inspect the proposal with `/diff`, then `/apply` and type `apply` or choose `/discard`.
 
 ### Terminal controls
@@ -58,6 +58,28 @@ In a full interactive session type `/` and part of a command, use arrow keys to 
 The status line shows the current mode, pending file count, context and estimated USD cost. `/usage` lists input tokens, output tokens, calls and spend grouped by provider and model since launch. Resuming a chat starts fresh counters. Hermes contributes the configured context limit when available. A tilde marks approximate token counts. If the provider omits usage, the fallback estimates one token per four serialized bytes.
 
 Unknown prices stay unpriced. Use `/rates INPUT OUTPUT` for a model-specific override in USD per million tokens. For example, `/rates 1 4` uses hypothetical rates of $1 for input and $4 for output for subsequent calls in this process. Use `/rates clear` to restore automatic estimates. The totals cover observed requests, including reported subagent usage. Separate vendor fees, auxiliary requests, retries and cache discounts can differ from these estimates. Check the provider invoice for billing.
+
+## From a task to a reviewed change
+
+Try this sequence in a trusted project. Substitute your own symbol name, project path and test command.
+
+```powershell
+cogbot --test python -m unittest discover
+```
+
+```text
+/context Fix calculate_total for an empty cart
+/impact shop/cart.py
+/solve Fix calculate_total for an empty cart and add a regression test
+/diff
+/apply
+```
+
+The first two commands are offline. `/context` previews the selected source or index matches. The final prompt can include additional instructions, history, memory and tool output. An exact, unambiguous symbol can bring in its definition, a direct caller and a test. Explicit file selection uses bounded source excerpts from up to four paths. The index tracks local Python imports and relative JavaScript or TypeScript imports, including common package initializers and index files. The map is heuristic. Dynamic imports, aliases configured by a bundler and indirect callers may be missing. It is rebuilt in memory from the filtered snapshot, reusing parsed imports for unchanged files.
+
+A model can propose up to 12 ordered replacements together with `cog_batch`. Cogbot rejects the whole batch if a match fails or a final Python file introduces a syntax error. Checks also cover conflicts in adjacent literal return branches, invalid constructors and some missing imports. They cannot prove correctness. Inspect the diff and run your project tests. These transactions cover in-memory proposals, while disk writes still take place one file at a time.
+
+For a direct edit to one or two named files, full Hermes with Ollama can request a JSON proposal constrained to those paths. This fast path needs a matching source excerpt and file-only access or a simple change without a configured test or language server. It keeps raw proposal JSON out of streaming output. A rejected batch can get one correction attempt with validation feedback. A successful single replacement can instead use that second local call to review the proposed source. If review fails or undoes the entire proposal, the first valid change remains available. Start with `--steps 1` to limit the structured path to a single request. Ordinary code-mode conversations can get one file-only follow-up when a direct edit request returns a description or code block without staging a change. It uses the remaining turn budget and may use additional billable tokens with a hosted provider. Use plan or review mode for read-only questions.
 
 ## Working across sessions
 
@@ -104,6 +126,8 @@ Local providers require a model already running. For hosted models, use the prov
 | /models FILTER | Browse available model IDs for the current provider |
 | /ping | Test text inference without project data |
 | /plan, /review, /code | Set mode, optionally append a task on the same line |
+| /impact PATH, /context TASK | Inspect direct dependencies or source selection offline |
+| /solve TASK | Propose and test an implementation with bounded repairs |
 | /index [query] | Show index counts and find files or declarations |
 | /lsp | List supported language servers and query syntax |
 | /fix [1-5], /sandbox | Run a bounded repair loop or inspect command isolation |
@@ -155,6 +179,8 @@ For Windows, start Docker Desktop using Linux containers. Use a trusted local Do
 docker pull python:3.12-slim
 cogbot --test python -m unittest discover
 ```
+
+Use `/solve TASK` in code mode and type `solve` to authorize one Docker test command for up to four runs. The first run establishes a baseline. Cogbot then attempts the requested change even if the baseline passes, retests, and can use up to two further model turns for repairs. Your model can receive failure output and nearby source lines. The loop stops on a passing result after an edit, a repeated proposal, withheld sensitive output or exhaustion of its budget. A green result applies only to the selected command and snapshot. Existing recognized test files and directly named test scripts are protected during the loop. This guard is heuristic. Always inspect the diff before applying.
 
 Type `/sandbox` to check the exact command. In code mode, type `/fix 2` and confirm with `fix`. Cogbot runs the test and may send the last part of failure output to your model. It can propose up to two repairs and rerun the same test after each. The default is three repair attempts, with a maximum of five. Repeated proposals stop the loop. Changes remain pending. Inspect the implementation and tests in `/diff` before `/apply`.
 

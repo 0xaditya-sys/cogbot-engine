@@ -1,8 +1,5 @@
 name: Cogbot benchmark
 on:
-  push:
-    branches: [cogbot-v0.7]
-    paths: ['.github/workflows/cogbot-bench.yml']
   workflow_dispatch:
 permissions:
   contents: read
