@@ -106,7 +106,7 @@ def run(case):
             try:
                 result = subprocess.run(cmd, cwd=repo, env=env, timeout=300, capture_output=True,
                                         text=True, stdin=subprocess.DEVNULL)
-                print("TRACE", name, result.stderr[-1300:], result.stdout[:900], flush=True)
+                print("TRACE", name, result.stderr[-1500:], result.stdout[:1300], flush=True)
                 status = result.returncode
             except subprocess.TimeoutExpired as exc:
                 print("PARTIAL", (exc.stdout or b"")[-500:], (exc.stderr or b"")[-500:])

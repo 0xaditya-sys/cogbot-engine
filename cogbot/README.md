@@ -1,53 +1,52 @@
-# Cogbot 0.5 · Hermes CLI
+# Cogbot 0.6 · Hermes CLI
 
 Start a project conversation by typing `cogbot`. You can plan, ask follow-up questions, propose changes, and inspect a diff without leaving PowerShell. Tools run locally. You decide which model receives prompts and tool results.
 
 ## Install on Windows
 
-You need Git and Python 3.11 or newer. Use a stable Python installation outside a temporary virtual environment. The following installs the CLI just for your Windows account. The installer prepares a locked Python 3.14 environment with uv, downloading missing components on first use. Allow time and disk space for the full checkout and its dependencies.
+Run this once in Windows PowerShell 5.1 or PowerShell 7 on 64-bit Windows. It installs under your account, adds `~/.cogbot/bin` to your user PATH, and refreshes the current shell.
 
 ```powershell
-git clone -c core.longpaths=true --depth 1 https://github.com/0xaditya-sys/cogbot-engine.git
-py -3 -I .\cogbot-engine\cogbot\install.py
-$env:Path = "$HOME\.cogbot\bin;$env:Path"
-cogbot --version
+irm https://github.com/0xaditya-sys/cogbot-engine/releases/latest/download/install.ps1 | iex
 ```
 
-## Upgrade an existing installation
+This command executes the latest GitHub release script with your user privileges. Run it only if you trust the publishing repository. You can also download and inspect the files from [Releases](https://github.com/0xaditya-sys/cogbot-engine/releases/latest) first. For independent verification with GitHub CLI, download the asset and run `gh attestation verify install.ps1 --repo 0xaditya-sys/cogbot-engine`. Each release includes SHA256SUMS and GitHub-signed build provenance. This is separate from Windows Authenticode. The installer checks embedded SHA-256 digests for uv and the versioned runtime archive. It provisions Python 3.14 and dependencies from the frozen lock. An internet connection and disk space for the runtime and dependency cache are required.
 
-Run these commands from the root of your existing Cogbot checkout on main. The conditional step expands an older sparse checkout. The installer keeps the saved provider settings and Windows credentials.
-
-```powershell
-git config core.longpaths true
-git pull --ff-only
-if ((git config --bool core.sparseCheckout) -eq "true") { git sparse-checkout disable }
-py -3 -I .\cogbot\install.py
-$env:Path = "$HOME\.cogbot\bin;$env:Path"
-cogbot --version
-```
-
-If your machine only has `python`, replace `py -3` with `python`. The optional `.\cogbot\install.ps1` wrapper also refreshes the current shell when scripts are allowed. No administrator access or execution-policy change is required for the Python installer.
-
-The installer builds a Python launcher archive under `~/.cogbot` and adds its launcher directory to your user Path. The last Path command above refreshes the current terminal. Restart older terminal or IDE processes to inherit the new Path. Keep the trusted full checkout in place. Hermes loads code from it on each launch. Run the installer again after updating or moving the checkout or Python. Use `Get-Command cogbot` to check which launcher PowerShell found.
+There is no manual clone or system Python prerequisite. Git is needed to work inside Git repositories. Docker, language servers and local model servers are separate optional tools. The installer does not download model weights. Run `Get-Command cogbot` if an older terminal or IDE cannot find it, then reopen that terminal or IDE.
 
 ## Install on Linux, macOS or WSL
 
-From the checkout root run these commands. Add the export line to your shell profile if needed.
+Use a glibc Linux distribution or macOS, x86-64 or ARM64. Requires curl, tar, sh and sha256sum or shasum.
 
 ```sh
-python3 -I cogbot/install.py
-export PATH="$HOME/.local/bin:$PATH"
-cogbot --version
+curl -fsSL https://github.com/0xaditya-sys/cogbot-engine/releases/latest/download/install.sh | sh
 ```
+
+Start a new terminal or run `export PATH="$HOME/.local/bin:$PATH"`. The installer adds a marked line to the Bash, Zsh or default login profile when necessary.
+
+## Upgrade an existing installation
+
+Run the one-line installer to migrate from a source installation. It keeps your settings, saved keys, checkpoints and project profiles. Keep the previous checkout if you want to restore its launcher. Managed versions live in `%LOCALAPPDATA%\Cogbot\managed` or `~/.local/share/cogbot/managed`. Project settings and credentials live separately.
+
+| Command | Behavior |
+| --- | --- |
+| `cogbot version` | Show the installed version. |
+| `cogbot setup` | Select a model, key and access level and optionally test the connection. |
+| `cogbot doctor` | Check packages, project, credential source and optional tools offline. |
+| `cogbot update` | Download a newer stable version, check its GitHub asset digest, prepare and verify the new environment before switching. |
+| `cogbot rollback` | Restore the previous verified runtime, or the saved source launcher on migration. |
+| `cogbot uninstall` | Confirm removal of the launcher and managed runtimes. User data, keys and shared caches remain. |
+
+Interactive managed launches check GitHub for a newer stable version at most daily after a successful check. Set `COGBOT_NO_UPDATE_CHECK=1` to opt out. Updates are manual. To remove vault keys, use `/forget PROVIDER` before uninstalling.
 
 ## First session
 
 Open a trusted project and type `cogbot`. The startup banner identifies the project and how many files are available. The default mode is **code**, which stages proposals for review. Nothing is sent to a model on startup. Use `cogbot --no-save` if you want to disable local conversation checkpoints.
 
-1. Type `/settings` and pick a provider by number or name.
+1. On the first interactive launch choose a provider by number or name. Use `/settings` later to switch models.
 2. For a hosted model, paste its API key only when the hidden prompt appears. For local models, enter the server port or accept the default.
 3. Type the model ID or enter `?` to fetch choices from the provider. Use a model that supports tool calls. Discovery may include non-chat models. If discovery fails, enter the ID manually.
-4. Type `/ping` to make a short, potentially billable model request. The request contains no project files, tool schemas or conversation history. It tests text inference. To check tool calling, ask `/plan Find the project entry point and cite the source lines` and look for file-tool activity.
+4. Choose `files` for model file tools only or `ask` to also expose configured integrations and approval-gated commands. Override for one launch with `--access files` or `--access ask`. Explicit user commands such as `/fix` have their own approvals. Choose the optional connection test or type `/ping` to make a short, potentially billable model request. The request contains no project files, tool schemas or conversation history. It tests text inference. To check tool calling, ask `/plan Find the project entry point and cite the source lines` and look for file-tool activity.
 5. Ask a follow-up like `/code Add a small regression test for that behavior`. Inspect the proposal with `/diff`, then `/apply` and type `apply` or choose `/discard`.
 
 ### Terminal controls
@@ -183,6 +182,6 @@ Use `cogbot --lite` for the dependency-free portable loop with file tools, edit 
 
 Run `python -m unittest discover -s cogbot/tests -v` from the repository root. Tests use fixtures and loopback servers. The optional registry test uses `COGBOT_TEST_HERMES=1` with Hermes dependencies installed. The Windows-only test creates and deletes a synthetic vault entry under a unique name.
 
-To uninstall, remove saved keys with `/forget` first. Delete the Cogbot launcher and archive installed above, and remove the Windows user Path entry if applicable. Other project files and model servers are independent.
+For a development checkout, run `python -I cogbot/install.py` with Python 3.11+ from the repository root. Keep that checkout in place. Source installs use `~/.cogbot/cogbot.pyz` and the per-user launcher. Remove these manually for a source-only uninstall.
 
 The upstream [license and notices](../LICENSE) are retained.

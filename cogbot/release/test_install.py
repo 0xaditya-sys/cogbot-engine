@@ -60,6 +60,37 @@ with tempfile.TemporaryDirectory(prefix="Project with spaces ") as tmp:
     assert json.loads(saved)["model"] == "sample-model"
     run([str(launcher), "--plain", "--no-save"], "/status\n/exit\n")
     run([sys.executable, str(root/"cogbot/tests/installed.py")], env=env)
+    # Serve a synthetic patch release via the same updater, substituting the
+    # transport only. Exercise the real locked sync, activation and rollback.
+    interpreter = slot / (".venv/Scripts/python.exe" if win else ".venv/bin/python")
+    before = prefs.read_bytes()
+    run([str(interpreter), "-I", "-c", """
+import hashlib, io, json, sys, zipfile
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from cogbot import manage as m
+name = "cogbot/__init__.py"
+prefix, patch = m.__version__.rsplit(".", 1)
+new = prefix + "." + str(int(patch) + 1)
+buffer = io.BytesIO()
+with zipfile.ZipFile(sys.argv[2]) as src, zipfile.ZipFile(buffer, "w") as dest:
+    for info in src.infolist():
+        content = src.read(info)
+        if info.filename == name:
+            content = content.replace(m.__version__.encode(), new.encode())
+        dest.writestr(info, content)
+payload = buffer.getvalue()
+tag = "v" + new
+metadata = dict(tag_name=tag, assets=[dict(name=m.BUNDLE, digest="sha256:"+hashlib.sha256(payload).hexdigest())])
+responses = {m.API: json.dumps(metadata).encode(), m.RELEASES+tag+"/"+m.BUNDLE: payload}
+m.fetch = lambda url, *args: responses[url]
+m.update()
+assert m.state()["current"].startswith(new + "-")
+""", str(slot), str(out/"cogbot-engine.zip")])
+    assert json.loads((base / "state.json").read_text())["previous"] == state["current"]
+    run([str(launcher), "rollback"])
+    assert json.loads((base / "state.json").read_text())["current"] == state["current"]
+    assert prefs.read_bytes() == before
     run([str(launcher), "uninstall"], "\n")
     assert launcher.exists()
     run([str(launcher), "uninstall", "--yes"])

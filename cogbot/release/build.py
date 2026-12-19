@@ -21,7 +21,7 @@ if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", VERSION):
     raise SystemExit("A stable version is required for the latest installer.")
 OUT.mkdir(exist_ok=True)
 EXCLUDE = {"apps", "web", "ui-tui", "website", "tests", "tests-js", "nix", "optional-skills",
-           "assets", "evals", "contributors", "docker", "bots"}
+           "assets", "evals", "contributors", "docker"}
 
 
 def digest(path):

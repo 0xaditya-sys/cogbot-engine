@@ -8,6 +8,7 @@ from cogbot.__main__ import entry
 
 if sys.argv[1:] == ["--verify-runtime"]:
     from run_agent import AIAgent
+    from bots.roster_probe import NO_REPLY_MARKER
     import anthropic
     import browser_harness
     import mcp

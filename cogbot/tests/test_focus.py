@@ -59,3 +59,13 @@ class Focus(unittest.TestCase):
         result = self.tools.call("cog_patch", {"patch":diff})
         self.assertIn("Invalid Python", json.loads(result)["error"])
         self.assertFalse(self.work.edits)
+
+    def test_reject_new_shadowed_cases(self):
+        source = ('def status(value):\n    if value in {"running", "waiting"}: return 1\n'
+                  '    if value in {"stopped", "waiting"}: return 0\n')
+        edit = dict(path="status.py", old="", new=source)
+        result = json.loads(self.tools.call("cog_edit", edit))
+        self.assertIn("waiting", result["error"])
+        self.assertFalse(self.work.edits)
+        edit["new"] = source.replace('"running", "waiting"', '"running", "starting"')
+        self.assertIn("result", json.loads(self.tools.call("cog_edit", edit)))

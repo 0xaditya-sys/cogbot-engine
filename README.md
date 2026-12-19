@@ -6,21 +6,21 @@ A personal coding assistant for your terminal, built on Hermes. Run **`cogbot`**
 
 ### Quick install for PowerShell
 
-With Git and Python 3.11 or newer installed, run the following once.
+Run once in Windows PowerShell or PowerShell 7. This executes the [release installer](https://github.com/0xaditya-sys/cogbot-engine/releases/latest), which downloads a private Python environment and full Hermes.
 
 ```powershell
-git clone -c core.longpaths=true --depth 1 https://github.com/0xaditya-sys/cogbot-engine.git
-py -3 -I .\cogbot-engine\cogbot\install.py
-$env:Path = "$HOME\.cogbot\bin;$env:Path"
+irm https://github.com/0xaditya-sys/cogbot-engine/releases/latest/download/install.ps1 | iex
 ```
 
-Open your project and type `cogbot`. Use `/settings` to enter an API key at a hidden prompt or select a local model. Type `/ping` for a small inference check without sending project data.
+Open a project and type `cogbot`. Setup asks for your provider, model, optional key and tool access. Check your installation with `cogbot doctor`. Use `cogbot update` for the latest stable release.
 
-Cogbot 0.5 adds a keyboard-driven terminal, usage and cost estimates, language-server queries, local Git operations and undo. Type `/` to browse commands and press Ctrl+G to switch modes. Review proposed edits with `/diff` and continue later with `cogbot --resume`. Recent chat, proposed files and undo snapshots are stored locally in plain text. Use `--no-save` for memory-only checkpoints.
+[Linux and macOS](cogbot/README.md#install-on-linux-macos-or-wsl) · [Benchmark results and limitations](cogbot/BENCHMARKS.md)
+
+Cogbot 0.6 selects source excerpts for named files and symbols, handles line endings in edits, and rejects Python edits that introduce syntax errors. Type `/` to browse commands and press Ctrl+G to switch modes. Review proposed edits with `/diff` and continue later with `cogbot --resume`. Recent chat, proposed files and undo snapshots are stored locally in plain text. Use `--no-save` for memory-only checkpoints.
 
 Commands and tests default to Docker. For a Python project, start Docker with Linux containers and run `docker pull python:3.12-slim` once. Start `cogbot --test python -m unittest discover` in the project and type `/fix` to test, propose repairs and retest. [Read the execution and approval details](cogbot/README.md#commands-and-test-repair).
 
-Full Hermes is the default. Keep the checkout in place. Use `cogbot --lite` for the standalone engine. [Upgrade an existing installation](cogbot/README.md#upgrade-an-existing-installation). This fork is independent of Nous Research. The original upstream documentation follows below.
+Full Hermes is the default. Use `cogbot --lite` for the standalone engine. [Upgrade an existing installation](cogbot/README.md#upgrade-an-existing-installation). This fork is independent of Nous Research. The original upstream documentation follows below.
 
 ---
 

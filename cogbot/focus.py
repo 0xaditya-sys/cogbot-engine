@@ -71,7 +71,7 @@ def check_python(path, old, new):
     if not path.endswith(".py"):
         return
     try:
-        ast.parse(new, filename=path)
+        tree = ast.parse(new, filename=path)
     except SyntaxError as exc:
         try:
             ast.parse(old or "", filename=path)
@@ -81,3 +81,48 @@ def check_python(path, old, new):
                          "Proposal reverted. Retry the full change with correct indentation.") from None
     except RecursionError:
         raise ValueError("Python file is too deeply nested to check.") from None
+
+    conflicts = conflicting_returns(tree)
+    if conflicts:
+        try:
+            prior = conflicting_returns(ast.parse(old or ""))
+        except (SyntaxError, ValueError, RecursionError):
+            prior = {}
+        for key, (a, b) in conflicts.items():
+            if key not in prior:
+                name, token = key
+                raise ValueError(f"Conflicting cases in {path}:{a} and {b}. {name}={token!r} appears "
+                                 "in both sets with different return values. Proposal reverted. "
+                                 "Retry with disjoint cases.")
+
+
+def conflicting_returns(tree):
+    """Catch adjacent literal dispatch rules that now map a token to two results."""
+    def rule(stmt):
+        if not isinstance(stmt, ast.If) or len(stmt.body) != 1:
+            return None
+        branch = stmt.body[0]
+        test = stmt.test
+        if not (isinstance(branch, ast.Return) and isinstance(branch.value, ast.Constant)
+                and isinstance(test, ast.Compare) and isinstance(test.left, ast.Name)
+                and len(test.ops) == 1 and isinstance(test.ops[0], ast.In)
+                and isinstance(test.comparators[0], (ast.Tuple, ast.Set, ast.List))):
+            return None
+        values = {item.value for item in test.comparators[0].elts
+                  if isinstance(item, ast.Constant) and isinstance(item.value, str)}
+        return test.left.id, values, branch.value.value
+
+    conflicts = {}
+    for block in ast.walk(tree):
+        stmts = getattr(block, "body", None)
+        if not isinstance(stmts, list):
+            continue
+        for a, b in zip(stmts, stmts[1:]):
+            first = rule(a)
+            if not first or a.orelse:
+                continue
+            second = rule(b)
+            if second and first[0] == second[0] and first[2] != second[2]:
+                for token in first[1] & second[1]:
+                    conflicts[(first[0], token)] = (a.lineno, b.lineno)
+    return conflicts
