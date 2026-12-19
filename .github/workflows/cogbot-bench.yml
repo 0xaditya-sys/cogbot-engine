@@ -1,5 +1,8 @@
 name: Cogbot benchmark
 on:
+  push:
+    branches: [cogbot-v0.9]
+    paths: [".github/workflows/cogbot-bench.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -12,7 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         first: [0, 5, 10, 15, 20, 25, 30, 35, 40, 45]
-        client: [cogbot, codex, claude]
+        client: [codex]
         weights: ['qwen3.5:9b', 'gemma4:e4b']
     env:
       WEIGHTS: ${{ matrix.weights }}
