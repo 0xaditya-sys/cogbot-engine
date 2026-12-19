@@ -98,6 +98,6 @@ assert m.state()["current"].startswith(new + "-")
         if not base.exists():
             break
         time.sleep(0.5)
-    assert not launcher.exists() and not base.exists()
+    assert not launcher.exists() and not base.exists(), (launcher.exists(), base.exists())
     assert prefs.exists() and json.loads(prefs.read_bytes())["model"]
     print("Clean install, full runtime, setup and data-preserving uninstall passed.")

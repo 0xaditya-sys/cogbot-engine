@@ -111,7 +111,18 @@ def shell_bytes(folder):
     exe, script = python(folder), folder / "cogbot/start.py"
     if WIN:
         line = f'"{exe}" -I -X utf8 "{script}"'.replace("%", "%%")
-        return ('@echo off\r\nrem Cogbot launcher managed\r\n' + line + ' %*\r\n').encode()
+        # Run cleanup in the invoking shell after the locked interpreter exits.
+        # The one-use marker is issued only by a confirmed uninstall.
+        base = str(root()).replace("%", "%%")
+        return ("\r\n".join([
+            "@echo off", "rem Cogbot launcher managed", "setlocal DisableDelayedExpansion",
+            'set "COGBOT_REMOVE_ID=%RANDOM%-%RANDOM%-%RANDOM%"',
+            line + " %*", "if not %ERRORLEVEL%==0 exit /b %ERRORLEVEL%",
+            rf'if not exist "{base}\remove-%COGBOT_REMOVE_ID%" exit /b 0',
+            rf'rmdir /s /q "{base}"',
+            rf'if exist "{base}" exit /b 1',
+            'del /f /q "%~f0" & exit /b 0', "",
+        ])).encode()
     return ('#!/bin/sh\n# Cogbot launcher managed\nexec ' + shlex.join(
         [str(exe), "-I", "-X", "utf8", str(script)]) + ' "$@"\n').encode()
 
@@ -287,6 +298,12 @@ def uninstall(yes):
     target = launcher()
     if target.is_symlink() or target.read_bytes() != shell_bytes(slot_path(data["current"])):
         raise ValueError("Launcher changed. Refusing to remove another program.")
+    if WIN:
+        ticket = os.getenv("COGBOT_REMOVE_ID", "")
+        if not re.fullmatch(r"[0-9]+-[0-9]+-[0-9]+", ticket):
+            raise ValueError("Run uninstall from the installed cogbot command.")
+        if Path.cwd().resolve().is_relative_to(root().resolve()):
+            raise ValueError("Run uninstall from outside the managed directory.")
     if data["path_added"]:
         if WIN:
             windows_path(target.parent, remove=True)
@@ -297,27 +314,8 @@ def uninstall(yes):
                 if PROFILE in content:
                     path.write_text(content.replace(PROFILE, "", 1), encoding="utf-8")
     if WIN:
-        # Both the interpreter and the invoking batch script are still in use.
-        cleanup = """
-        $ErrorActionPreference = 'Stop'
-        Wait-Process -Id ([int]$env:COGBOT_PARENT) -ErrorAction SilentlyContinue
-        Start-Sleep -Seconds 1
-        $p = $env:COGBOT_REMOVE
-        $cmd = $env:COGBOT_LAUNCHER
-        if ((Get-FileHash -LiteralPath $cmd -Algorithm SHA256).Hash -ne $env:COGBOT_HASH) { exit 1 }
-        $state = Get-Content -LiteralPath (Join-Path $p 'state.json') -Raw | ConvertFrom-Json
-        if ($state.owner -ne 'cogbot-managed-v1' -or $state.current -ne $env:COGBOT_SLOT) { exit 1 }
-        Remove-Item -LiteralPath $cmd -Force
-        [IO.Directory]::Delete($p, $true)
-        """
-        ps = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
-        env = dict(os.environ, COGBOT_REMOVE=str(root()), COGBOT_PARENT=str(os.getpid()),
-                   COGBOT_LAUNCHER=str(target), COGBOT_SLOT=data["current"],
-                   COGBOT_HASH=hashlib.sha256(target.read_bytes()).hexdigest())
-        subprocess.Popen([str(ps), "-NoProfile", "-NonInteractive", "-Command", cleanup],
-                         env=env, cwd=Path.home(), creationflags=subprocess.CREATE_NO_WINDOW,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
-        print("Finishing removal after exit.")
+        atomic(root() / ("remove-" + ticket), b"confirmed")
+        print("Removing managed installation.")
     else:
         target.unlink()
         shutil.rmtree(root())

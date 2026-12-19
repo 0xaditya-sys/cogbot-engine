@@ -94,3 +94,17 @@ class Distribution(TestCase):
         self.assertEqual(set(json.loads(settings.preferences().read_bytes())), {"model", "provider", "port"})
         settings.preferences().with_name("permissions.json").write_text("broken")
         self.assertEqual(onboarding.access(), "files")
+
+    def test_windows_cleanup_requires_confirmed_invocation(self):
+        with patch.object(m, "WIN", True), patch.dict("os.environ", {"COGBOT_REMOVE_ID": "1-2-3"}):
+            m.activate(self.a, None, False)
+            marker = m.root() / "remove-1-2-3"
+            with patch("builtins.input", return_value=""):
+                m.uninstall(False)
+            self.assertFalse(marker.exists())
+            m.uninstall(True)
+            self.assertTrue(marker.is_file())
+            lines = m.launcher().read_text()
+            self.assertLess(lines.index("python.exe"), lines.index("rmdir"))
+            self.assertLess(lines.index("rmdir"), lines.index("del /f"))
+            self.assertIn("remove-%COGBOT_REMOVE_ID%", lines)
