@@ -1,7 +1,5 @@
 """Hermes integration plus a dependency-free Chat Completions runner."""
 import json
-import os
-from pathlib import Path
 from .providers import PROVIDERS, claude_step, request, route
 
 
@@ -41,29 +39,8 @@ def register(tools):
 
 
 def hermes(tools, opts, task):
-    # Use a separate profile. Never load the target project's Hermes extensions.
-    home = Path.home() / ".cogbot" / "hermes"
-    home.mkdir(mode=0o700, parents=True, exist_ok=True)
-    os.environ["HERMES_HOME"] = str(home)
-    endpoint, key = route(opts.provider, opts.port, getattr(opts, "keys", None))
-    try:
-        from run_agent import AIAgent
-        register(tools)
-    except ImportError as error:
-        raise RuntimeError(f"Hermes setup incomplete ({error}). Use the Cogbot launcher or --runtime portable.") from error
-    provider = {"ollama": "custom", "local": "custom", "gemini": "custom"}.get(opts.provider, opts.provider)
-    agent = AIAgent(
-        model=opts.model, api_key=key, base_url=endpoint, provider=provider,
-        api_mode="anthropic_messages" if provider == "anthropic" else "chat_completions",
-        max_iterations=opts.steps, quiet_mode=True, enabled_toolsets=["cogbot"],
-        skip_memory=True, skip_context_files=True, skip_background_review=True,
-        ephemeral_system_prompt=instructions(opts.mode), cwd=str(home))
-    if agent.valid_tool_names != set(tools.schemas):
-        raise RuntimeError("Unexpected Hermes tools. Stopping before sending project data.")
-    result = agent.run_conversation(user_message=task, conversation_history=getattr(opts, "history", []))
-    if result.get("failed") or result.get("completed") is False or not result.get("final_response"):
-        raise RuntimeError("Hermes did not complete this task. Check the provider, model and step limit.")
-    return result["final_response"]
+    from .native import run
+    return run(tools, opts, task)
 
 
 def chat_step(endpoint, key, model, system, messages, schemas):

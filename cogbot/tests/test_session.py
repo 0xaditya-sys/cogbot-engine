@@ -166,10 +166,10 @@ class Chat(unittest.TestCase):
         if os.name == "nt":
             self.skipTest("Windows installer exercised separately")
         script = ROOT / "cogbot" / "install.py"
-        subprocess.run([sys.executable, "-I", str(script)], cwd=self.home, check=True, capture_output=True)
+        subprocess.run([sys.executable, "-I", str(script), "--lite"], cwd=self.home, check=True, capture_output=True)
         env = dict(os.environ, PATH=str(self.home / ".local/bin") + os.pathsep + os.environ["PATH"])
         (self.project / "cogbot.py").write_text('raise Exception("shadowed")')
-        r = subprocess.run(["cogbot"], cwd=self.project, capture_output=True, text=True, env=env,
+        r = subprocess.run(["cogbot", "--lite"], cwd=self.project, capture_output=True, text=True, env=env,
                            input="/model local test-model\n/status\n/exit\n", check=True)
         self.assertIn(str(self.project), r.stdout)
         self.assertIn("local / test-model", r.stdout)

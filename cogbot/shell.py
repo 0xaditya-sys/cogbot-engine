@@ -18,6 +18,11 @@ HELP = """
   /model [provider] ID      Switch and remember the selection
   /ping                     Try one short model call without project data
   /plan  /code  /review     Change mode, optionally followed by a task
+  /profile                  Show this project's Hermes profile
+  /remember NOTE            Store a project convention for future sessions
+  /memory [remove TEXT]     Read notes or remove a unique matching note
+  /skills [NAME]            List or view reusable skills
+  /mcp [connect|disconnect] Manage trusted tools for this project
   /check                    Run local checks without a model
   /diff  /apply  /discard   Review, approve or drop pending edits
   /status  /refresh         Inspect the session or refresh project files
@@ -85,7 +90,7 @@ class Session:
         if opts.model and PROVIDERS[opts.provider][1]:
             print("  Hosted   Prompts and tool results can leave this machine.")
         if opts.history or self.work.edits:
-            print(f"  Session  {len(opts.history)//2} recent turns · {len(self.work.edits)} pending files")
+            print(f"  Session  {len(opts.history)} messages · {len(self.work.edits)} pending files")
         if self.work.git and not self.work.base and not opts.include_untracked:
             print("  No readable tracked files. Start with --include-untracked for new Git projects.")
 
@@ -109,9 +114,10 @@ class Session:
             self.work.edits = before
             raise
         print("\n" + safe_display(answer))
-        opts.history.extend([{"role": "user", "content": task}, {"role": "assistant", "content": answer}])
-        while len(opts.history) > 16 or sum(len(m["content"]) for m in opts.history) > 32000:
-            del opts.history[:2]
+        if opts.runtime == "portable":
+            opts.history.extend([{"role": "user", "content": task}, {"role": "assistant", "content": answer}])
+            while len(opts.history) > 16 or sum(len(m["content"]) for m in opts.history) > 32000:
+                del opts.history[:2]
         if tools.test_results:
             snapshot, result = tools.test_results[-1]
             print(f"  Test {result}" + (" (before further edits)" if snapshot != self.work.edits else ""))
@@ -188,6 +194,9 @@ class Session:
             print("Chat cleared. Pending edits are unchanged.")
         elif cmd == "/status":
             self.status()
+        elif cmd in ("/profile", "/memory", "/remember", "/skills", "/mcp"):
+            from .native import commands
+            print(safe_display(commands(cmd, arg, self.work, opts)))
         elif cmd == "/check":
             if not self.work.edits:
                 self.refresh()

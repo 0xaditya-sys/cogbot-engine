@@ -23,7 +23,10 @@ def main(argv=None):
     parser.add_argument("--model", default=os.getenv("COGBOT_MODEL"))
     parser.add_argument("--port", type=int, help="Override local server port on 127.0.0.1")
     parser.add_argument("--steps", type=int, default=18)
-    parser.add_argument("--runtime", choices=["hermes", "portable"], default=os.getenv("COGBOT_RUNTIME", "portable"))
+    runtime = parser.add_mutually_exclusive_group()
+    runtime.add_argument("--runtime", choices=["hermes", "portable"], default="hermes")
+    runtime.add_argument("--lite", action="store_const", dest="runtime", const="portable",
+                         help="Use the standalone runner without Hermes or project memory.")
     parser.add_argument("--test", nargs=argparse.REMAINDER, help="Last option. Test executable followed by arguments.")
     parser.add_argument("--include-untracked", action="store_true", help="Also read untracked, non-ignored files in Git projects.")
     opts = parser.parse_args(argv)

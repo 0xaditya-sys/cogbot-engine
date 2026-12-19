@@ -2,9 +2,9 @@
 $ErrorActionPreference = "Stop"
 $scriptFile = Join-Path $PSScriptRoot 'install.py'
 if (Get-Command py.exe -ErrorAction SilentlyContinue) {
-    & py.exe -3 -I $scriptFile
+    & py.exe -3 -I $scriptFile @args
 } else {
-    & python.exe -I $scriptFile
+    & python.exe -I $scriptFile @args
 }
 if ($LASTEXITCODE -ne 0) { throw 'Cogbot installation failed.' }
 $bin = Join-Path $HOME '.cogbot\bin'
