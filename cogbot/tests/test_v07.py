@@ -201,3 +201,52 @@ class Intelligence(unittest.TestCase):
         text = runner.failure_context(self.work, 'File "/work/lib/maths.py", line 2\nFile "../.env", line 1')
         self.assertIn("3*x", text)
         self.assertNotIn("SECRET", text)
+
+    def test_review_uses_actual_proposal(self):
+        one = dict(self.edit, new="return x + x")
+        fix = dict(self.edit, old=one["new"])
+        replies = [json.dumps({"edits": [item]}) for item in (one, fix)]
+        with patch.object(native, "run_agent", side_effect=replies) as run:
+            answer = native.structured(object, self.tools, self.opts, "task", set(), [self.edit["path"]],
+                                       task="Edit lib/maths.py to triple x")
+            self.assertIn("return x + x", run.call_args.args[3])
+            self.assertIn("follow-up correction", answer)
+        self.assertIn("3*x", self.work.edits["lib/maths.py"])
+
+    def test_review_failure_keeps_first_stage(self):
+        for review in [RuntimeError("offline"), "invalid", '{"edits":[]}',
+                       json.dumps({"edits": [dict(self.edit, old="return 3*x", new="return x")]})]:
+            self.work.edits.clear()
+            with patch.object(native, "run_agent", side_effect=[json.dumps({"edits":[self.edit]}), review]):
+                native.structured(object, self.tools, self.opts, "task", set(), [self.edit["path"]],
+                                  task="Edit lib/maths.py to triple x")
+            self.assertIn("3*x", self.work.edits["lib/maths.py"])
+
+    def test_one_step_omits_secondary_review(self):
+        self.opts.steps = 1
+        with patch.object(native, "run_agent", return_value=json.dumps({"edits":[self.edit]})) as model:
+            native.structured(object, self.tools, self.opts, "task", set(), [self.edit["path"]],
+                              task="Edit lib/maths.py to triple x")
+            model.assert_called_once()
+
+    def test_failed_verification_never_applies(self):
+        calls = []
+        def change(tools, opts, task):
+            calls.append(task)
+            old = "return x" if len(calls) == 1 else "return 3*x"
+            new = "return 3*x" if len(calls) == 1 else "return x"
+            tools.work.edit("lib/maths.py", old, new)
+            return "Changed"
+        with patch.object(runner, "authorize"), patch.object(engine, "portable", side_effect=change), \
+                patch.object(runner, "execute", return_value=(1, "failed")) as check:
+            self.chat.handle("/solve fix implementation")
+            self.assertEqual(check.call_count, 2)
+            self.assertIn("identical", calls[1])
+            self.assertIn("3*x", self.chat.work.edits["lib/maths.py"])
+            self.assertNotIn("3*x", (self.root/"lib/maths.py").read_text())
+
+    def test_sensitive_test_output_stops_before_inference(self):
+        with patch.object(runner, "authorize"), patch.object(engine, "portable") as model, \
+                patch.object(runner, "execute", return_value=(1, "[sensitive output withheld]")):
+            self.chat.handle("/solve update implementation")
+            model.assert_not_called()

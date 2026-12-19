@@ -53,3 +53,23 @@ print('sandbox ok')"""]
     definition = lsp.query(chat.work, server, "definition", "main.cpp", 2, 23)
     assert "main.cpp" in definition, definition
     print("Live clangd symbol and definition lookup passed.")
+
+    chat.handle("/discard")
+    def iteration(tools, opts, task):
+        assert opts.repairing and tools.files_only and "cog_test" not in tools.schemas
+        original = not tools.work.edits
+        previous = "return x" if original else "return x + 1"
+        replacement = "return x + 1" if original else "return x * 2"
+        if not original:
+            assert "AssertionError" in task
+        result = tools.call("cog_batch", {"edits":[dict(path="calc.py", old=previous, new=replacement)]})
+        assert "Staged" in result, result
+        return "Proposed fix."
+
+    with patch.object(runner, "authorize") as approval, patch.object(engine, "portable", side_effect=iteration), \
+            patch.object(runner, "execute", wraps=runner.execute) as test_runs:
+        chat.handle("/solve Correct the double function")
+        assert test_runs.call_count == 3 and approval.call_count == 1
+    assert "x * 2" in chat.work.edits["calc.py"] and "x * 2" not in source.read_text()
+    assert runner.execute(chat.work, opts.test, approved=True)[0] == 0
+    print("Approved solve, failed first attempt, corrective batch and live Docker retest passed.")

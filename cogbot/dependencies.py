@@ -1,13 +1,14 @@
 """Incremental, static Python and JS/TS import relationships. No project imports."""
 import ast
 from collections import defaultdict
+from itertools import islice
 from pathlib import PurePosixPath
 import posixpath
 import re
 
 JS = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts")
 RELATIVE = re.compile(r"""(?:\bfrom\s+|\bimport\s*(?:\(\s*)?|\brequire\s*\(\s*)['"](\.\.?/[^'"\n]+)['"]""")
-TEST = re.compile(r"(^|/)(__tests__|tests?|spec)/|(^|/)(test_|conftest\.)|(?:_test|\.test|\.spec)\.", re.I)
+TEST = re.compile(r"(^|/)(__tests__|tests?|spec)/|(^|/)(test_|test\.|conftest\.)|(?:_test|\.test|\.spec)\.", re.I)
 
 
 def test_path(path):
@@ -79,7 +80,6 @@ class Graph:
         self.forward.clear()
         for path, (source, _, _) in rows.items():
             if path not in self.specs:
-                from itertools import islice
                 self.specs[path] = tuple(islice(imports(path, source), 256))
             deps = {q if q in rows else aliases.get(q) for q in self.specs[path]}
             self.forward[path] = deps - {None, path}
