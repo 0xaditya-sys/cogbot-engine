@@ -1,3 +1,67 @@
+# Cogbot 0.9 coding evaluation
+
+December 19, 2026 · [300 scored attempts](bench/results-v0.9.jsonl) · [50 tasks](bench/tickets.py) · [Scorer](bench/compare.py)
+
+Cogbot passed **51 of 100** attempts across both open-weight models, up from 36 on the 0.8 run. The biggest improvement was on tasks that require changes in two files, from 5/40 to **13/40**. Both models still missed more than half of those tasks.
+
+## Results under the five-minute CPU limit
+
+| Model | Client | Pass | Timeout | Unchanged | Failed checks | Other | Median seconds |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| qwen3.5:9b | cogbot | 25 | 0 | 6 | 19 | 0 | 58.5 |
+| qwen3.5:9b | codex | 0 | 50 | 0 | 0 | 0 | 300.2 |
+| qwen3.5:9b | claude | 7 | 39 | 0 | 4 | 0 | 300.2 |
+| gemma4:e4b | cogbot | 26 | 0 | 6 | 18 | 0 | 23.5 |
+| gemma4:e4b | codex | 0 | 48 | 2 | 0 | 0 | 300.2 |
+| gemma4:e4b | claude | 16 | 29 | 2 | 3 | 0 | 300.2 |
+
+| Model | Client | Python | JavaScript | TypeScript | Go | Rust | Two files |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| qwen3.5:9b | cogbot | 5 | 4 | 3 | 9 | 4 | 5 |
+| qwen3.5:9b | codex | 0 | 0 | 0 | 0 | 0 | 0 |
+| qwen3.5:9b | claude | 2 | 2 | 0 | 3 | 0 | 7 |
+| gemma4:e4b | cogbot | 3 | 8 | 4 | 4 | 7 | 8 |
+| gemma4:e4b | codex | 0 | 0 | 0 | 0 | 0 | 0 |
+| gemma4:e4b | claude | 1 | 4 | 2 | 2 | 7 | 4 |
+
+Each row covers 50 attempts. Each language has ten tasks per model and client. The final column is a subset of 20 tasks requiring coordinated edits in both files. Timeouts receive no credit and are included in the median. Failed checks include compiler, type and behavior failures. Other includes scope violations, invalid files and client errors.
+
+The time limit strongly affected the ranking. Claude Code passed 23/100 with 68 timeouts. Codex passed 0/100 with 98 timeouts and two unchanged projects. Twenty Claude Code and four Codex attempts had edited files at timeout. The grader does not check partial work after the deadline. The Codex logs include a fallback model metadata warning for the local alias. This experiment cannot establish how the clients compare with their usual hosted models, on GPUs, with longer budgets or on production repositories.
+
+## Where Cogbot improved and where it failed
+
+| Attempt subset | 0.8 | 0.9 | Newly passing | Previously passed, now missed |
+| --- | ---: | ---: | ---: | ---: |
+| Implementation only | 31/60 | 38/60 | 12 | 5 |
+| Implementation and public API | 5/40 | 13/40 | 9 | 1 |
+| Overall | 36/100 | 51/100 | 21 | 6 |
+
+The comparison pairs [0.8](bench/results-v0.8.jsonl) with 0.9 by task and model. Of the 40 two-file attempts, Cogbot changed both files and passed 13 times, changed both and failed eight times, changed just one and failed 13 times, and left both unchanged six times. The six previously passing attempts that regressed were Qwen's `attribute`, `bits`, `minutes` and `stripQuery`, plus Gemma's `FloorTen` and `duration`. There is one trial per pairing. Hardware variation and model behavior can affect individual outcomes.
+
+The [first 0.9 candidate](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50510509767) passed only 15/100, with 78 unchanged projects. The function-body validator frequently rejected the local model's output. After inspecting these failures, we clarified the body format in the user prompt and taught the validator to strip matching function signatures while rejecting unrelated declarations. We repeated **all 100** Cogbot attempts. The tables use this entire second run, including its misses. [First-run records](bench/results-v0.9-first.jsonl) are kept separately. The tasks are public and informed development, so these scores measure a known regression suite.
+
+## Autonomous task check
+
+The main comparison uses ordinary coding turns. Its prompts explicitly prohibit tests and tell the client to stop after editing. To exercise planning and repair, we separately ran [a two-requirement pricing task](bench/autonomous.py) with full Hermes, a disposable project, a fixed Docker test command and a separate retest. The original files had to remain unchanged. No points from this check count toward the 300 trials.
+
+[Both models passed the Docker assertions and independent retest](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50516971430) after changing both files. Gemma provided matching changed-line evidence for both requirements and reached `ready`. Qwen did not supply acceptable evidence for either item. Cogbot kept the passing proposal marked `needs-review`. This is one example per model and does not estimate general autonomous reliability.
+
+On the [earlier build](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50510736187), Gemma passed and Qwen changed only one file and failed. Both runs kept the user's source unchanged.
+
+## Protocol and reproduction
+
+- [Cogbot 0.9](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50515394601) ran at [fddc72a](https://github.com/0xaditya-sys/cogbot-engine/commit/fddc72aded560cf49c7b7024ad22afb13df95828). It used full Hermes with file tools, a seven-step budget and up to two calls for a structured edit. [Codex CLI 0.179.0](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50509595658) used Ollama's Responses endpoint and an isolated shell. [Claude Code 2.1.353](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50509631304) used the Messages endpoint with read, edit, write, glob and grep. Tool protocols, prompts and internal limits vary by client.
+- Each job checked the Ollama base model ID prefix, `56671c2ab938` for Qwen3.5 9B and `dc35e8d9c606` for Gemma 4 E4B. Defaults were seed 47, temperature 0, a 65,536-token context and up to 1,536 predicted tokens per request. Clients can override defaults. No hosted model API was used.
+- Ubuntu CPU runners shared one local model process per five attempts. Each client got a fresh two-file project with ten functions per layer. All clients received identical prompts and a 300-second deadline including startup and model loading. Hidden-at-run-time checks ran in separate network-disabled containers. A passing turn must finish successfully, change source, leave no extra files and pass the checks. [Fixture validation](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50510470366) rejected all 50 broken baselines and accepted all 50 reference fixes.
+- Use the manual **Cogbot fixtures**, **Cogbot benchmark** and **Cogbot autonomous smoke** workflows on a trusted commit. The main matrix uses 60 jobs and significant downloads. A green job means grading finished. Read the SCORE or AUTONOMY lines for coding outcomes. Each JSONL trial includes GitHub Actions run and job IDs. [CLI checks](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50515394629) also exercise the installed command and cross-file retrieval.
+
+```sh
+python cogbot/bench/report.py cogbot/bench/results-v0.9.jsonl
+python -I cogbot/bench/retrieval.py
+```
+
+---
+
 # Cogbot 0.8 coding evaluation
 
 December 19, 2026 · Three coding CLIs, two local open-weight models, 50 tasks per pairing. The benchmark contains 300 independent attempts.

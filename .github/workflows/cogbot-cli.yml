@@ -1,7 +1,7 @@
 name: Cogbot CLI
 on:
   push:
-    branches: [main, cogbot-v0.9]
+    branches: [main]
     paths:
       - 'cogbot/**'
       - '.github/workflows/cogbot-cli.yml'
@@ -28,7 +28,7 @@ jobs:
       - name: Test offline model protocols, sessions, credentials and workspaces
         run: python -m unittest discover -s cogbot/tests -v
       - name: Validate all three clients and both models in the recorded evaluation
-        run: python cogbot/bench/report.py cogbot/bench/results-v0.8.jsonl
+        run: python cogbot/bench/report.py cogbot/bench/results-v0.9.jsonl
       - name: Verify call-chain retrieval and invalidation across 5000 files
         run: python -I cogbot/bench/retrieval.py
       - name: Install per user and open a project from Windows PowerShell
