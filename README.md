@@ -9,15 +9,14 @@ A personal coding assistant for your terminal, built on Hermes. Run **`cogbot`**
 With Git and Python 3.11 or newer installed, run the following once.
 
 ```powershell
-git clone --depth 1 --filter=blob:none --sparse https://github.com/0xaditya-sys/cogbot-engine.git
-git -C cogbot-engine sparse-checkout set cogbot
+git clone -c core.longpaths=true --depth 1 https://github.com/0xaditya-sys/cogbot-engine.git
 py -3 -I .\cogbot-engine\cogbot\install.py
 $env:Path = "$HOME\.cogbot\bin;$env:Path"
 ```
 
 Open your project and type `cogbot`. Use `/settings` to enter an API key at a hidden prompt or select a local model. Type `/ping` for a small inference check without sending project data.
 
-The installed CLI uses the portable engine. The full Hermes launchers are documented in the guide. This fork is independent of Nous Research. The original upstream documentation follows below.
+Cogbot 0.3 uses the full Hermes agent by default. Keep the checkout in place. Use `cogbot --lite` for the standalone engine. [Upgrading from a sparse checkout?](cogbot/README.md#upgrade-from-02) This fork is independent of Nous Research. The original upstream documentation follows below.
 
 ---
 

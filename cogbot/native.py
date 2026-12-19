@@ -4,14 +4,12 @@ import json
 import os
 from pathlib import Path
 import sys
-import threading
 from concurrent.futures import ThreadPoolExecutor
 
 from .providers import route
-from .tools import schema, run_test
+from .tools import PROMPT_LOCK, schema, run_test
 from .workspace import SECRET, safe_display
 
-PROMPT_LOCK = threading.Lock()
 READ_TOOLS = {"cog_files", "cog_read", "cog_search", "cog_checks"}
 MAX_WORKERS = 3
 
@@ -181,9 +179,7 @@ def terminal(work, argv):
             or not argv[0].strip()):
         raise ValueError("Expected a nonempty executable and argument list.")
     # run_test prints the exact argv and requires a fresh typed 'run' every time.
-    with PROMPT_LOCK:
-        if not sys.stderr.isatty():
-            raise ValueError("Host commands require an interactive terminal.")
+    with work.lock:
         return run_test(work, argv)
 
 

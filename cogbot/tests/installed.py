@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import zipfile
 
 seen = []
 
@@ -64,8 +65,10 @@ with tempfile.TemporaryDirectory() as temp, ThreadingHTTPServer(("127.0.0.1", 0)
         print(result.stdout, flush=True)
         return result.stdout
 
-    first = chat("/remember Use short comments\n/skills\ninspect-sample\n/plan follow-up")
+    first = chat("/remember Use short comments\n/skills cogbot-regression\ninspect-sample\n/plan follow-up")
     assert "Saved project memory" in first and "hermes  /  code" in first
+    assert "Inspect related code" in first, first
+    assert any("Use short comments" in str(d["messages"]) for d in seen), "Memory missing from prompt"
     assert any("unique-file-result" in str(d["messages"]) for d in seen), "Missing native tool result"
     assert any("follow-up" in str(d["messages"]) and "inspect-sample" in str(d["messages"])
                for d in seen), "Lost multi-turn history"
@@ -76,5 +79,21 @@ with tempfile.TemporaryDirectory() as temp, ThreadingHTTPServer(("127.0.0.1", 0)
     assert any("cog_read" in names and "cog_edit" not in names for names in offered)
     assert "Use short comments" in chat("/memory")
     assert "portable  /  code" in chat("/status", "--lite")
+    project = Path(temp) / "Other Project"
+    project.mkdir()
+    (project / "other.txt").write_text("hello")
+    assert "Use short comments" not in chat("/memory")
+    with zipfile.ZipFile(Path.home() / ".cogbot" / "cogbot.pyz") as bundle:
+        root, python = json.loads(bundle.read("runtime.json"))
+    seen.clear()
+    subprocess.run([python, "-I", str(Path(__file__).resolve().with_name("integrations.py")),
+                    root, str(server.server_port)], cwd=project, stdin=subprocess.DEVNULL,
+                   check=True, timeout=180)
+    for worker in ("worker-one", "worker-two"):
+        requests = [d for d in seen if worker in str(d["messages"])]
+        assert requests, worker
+        for data in requests:
+            assert {t["function"]["name"] for t in data["tools"]} == {
+                "cog_files", "cog_read", "cog_search", "cog_checks"}
     server.shutdown()
     print("Installed full Hermes and lightweight CLI passed.")

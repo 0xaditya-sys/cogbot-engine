@@ -1,22 +1,34 @@
-# Cogbot 0.2 · interactive CLI
+# Cogbot 0.3 · Hermes CLI
 
 Start a project conversation by typing `cogbot`. You can plan, ask follow-up questions, propose changes, and inspect a diff without leaving PowerShell. Tools run locally. You decide which model receives prompts and tool results.
 
 ## Install on Windows
 
-You need Git and Python 3.11 or newer. Use a stable Python installation outside a temporary virtual environment. The following installs the CLI just for your Windows account. The sparse checkout keeps the download small.
+You need Git and Python 3.11 or newer. Use a stable Python installation outside a temporary virtual environment. The following installs the CLI just for your Windows account. The installer prepares a locked Python 3.14 environment with uv, downloading missing components on first use. Allow time and disk space for the full checkout and its dependencies.
 
 ```powershell
-git clone --depth 1 --filter=blob:none --sparse https://github.com/0xaditya-sys/cogbot-engine.git
-git -C cogbot-engine sparse-checkout set cogbot
+git clone -c core.longpaths=true --depth 1 https://github.com/0xaditya-sys/cogbot-engine.git
 py -3 -I .\cogbot-engine\cogbot\install.py
 $env:Path = "$HOME\.cogbot\bin;$env:Path"
 cogbot --version
 ```
 
-If you already cloned this fork, open it, run `git pull --ff-only`, then run `py -3 -I .\cogbot\install.py`. If your machine only has `python`, replace `py -3` with `python`. The optional `.\cogbot\install.ps1` wrapper also refreshes the current shell when scripts are allowed. No administrator access or execution-policy change is required for the Python installer.
+## Upgrade from 0.2
 
-The installer builds a standalone Python archive under `~/.cogbot` and adds its launcher directory to your user Path. The last Path command above refreshes the current terminal. Restart older terminal or IDE processes to inherit the new Path. Run the installer again after updating the checkout or moving Python. Use `Get-Command cogbot` to check which launcher PowerShell found.
+Run these commands from the root of your existing Cogbot checkout on main. The conditional step expands an older sparse checkout. The installer keeps the saved provider settings and Windows credentials.
+
+```powershell
+git config core.longpaths true
+git pull --ff-only
+if ((git config --bool core.sparseCheckout) -eq "true") { git sparse-checkout disable }
+py -3 -I .\cogbot\install.py
+$env:Path = "$HOME\.cogbot\bin;$env:Path"
+cogbot --version
+```
+
+If your machine only has `python`, replace `py -3` with `python`. The optional `.\cogbot\install.ps1` wrapper also refreshes the current shell when scripts are allowed. No administrator access or execution-policy change is required for the Python installer.
+
+The installer builds a Python launcher archive under `~/.cogbot` and adds its launcher directory to your user Path. The last Path command above refreshes the current terminal. Restart older terminal or IDE processes to inherit the new Path. Keep the trusted full checkout in place. Hermes loads code from it on each launch. Run the installer again after updating or moving the checkout or Python. Use `Get-Command cogbot` to check which launcher PowerShell found.
 
 ## Install on Linux, macOS or WSL
 
@@ -56,8 +68,8 @@ Local providers require a model already running. For hosted models, use the prov
 
 - Use `/key openai` or the corresponding provider name. Never include the key itself in a command, a chat message, Git, or a screenshot. The input is hidden.
 - On Windows choose whether to save the key in Windows Credential Manager as `Cogbot/api/PROVIDER`. On other platforms prompt-entered keys are session-only. Priority is session key, environment variable, then Windows vault. `/forget PROVIDER` removes session and vault entries. It does not revoke the upstream key or change shell variables.
-- Only the selected endpoint gets its key. Local requests use a dummy token. The portable client refuses HTTP redirects and does not switch providers automatically. Hosted models receive the conversation, requested file excerpts and tool results. Heuristic filtering cannot catch every sensitive value. Keep secrets outside the project and use a trusted local model for sensitive work.
-- The portable chat keeps up to eight recent conversation pairs within 32,000 characters in memory. A model change clears chat. Resolve edits before switching. Ctrl+C during a model turn rolls back that turn's pending proposals.
+- Local requests use a dummy token. Full Hermes can include project instructions, skill descriptions, memory and tool output in model requests and retain local logs in the project profile. The portable client refuses HTTP redirects and does not switch providers automatically. Hosted models receive the conversation, requested file excerpts and tool results. Heuristic filtering cannot catch every sensitive value. Keep secrets outside the project and use a trusted local model for sensitive work.
+- Hermes keeps tool history and automatically compresses long conversations. Summaries and subagents may use additional inference. The portable chat keeps up to eight recent conversation pairs within 32,000 characters in memory. A model change clears chat. Resolve edits before switching. Ctrl+C during a model turn rolls back that turn's pending proposals.
 
 ## Commands
 
@@ -70,23 +82,47 @@ Local providers require a model already running. For hosted models, use the prov
 | /models FILTER | Browse available model IDs for the current provider |
 | /ping | Test text inference without project data |
 | /plan, /review, /code | Set mode, optionally append a task on the same line |
+| /profile | Show the project-specific Hermes data directory |
+| /remember NOTE, /memory | Save a project note or show saved notes |
+| /memory remove TEXT | Delete a note by a unique substring |
+| /skills, /skills NAME | Discover or inspect project skills |
+| /mcp, /mcp connect, /mcp disconnect | Inspect, start or stop configured MCP servers |
 | /check | Offline credential and CI hygiene heuristics on the input snapshot |
 | /diff, /apply, /discard | Review, save or discard pending changes |
 | /refresh, /clear, /exit | Reload files, clear chat, or leave |
 
 End a line with a backslash for multiline input. One-shot commands remain available, for example `cogbot plan "Explain startup"`, `cogbot check`, or `cogbot review "Check CI permissions"`.
 
+## Hermes in a project
+
+Bare `cogbot` starts full Hermes with Cogbot's curated tools. Type `/profile` to locate the profile under `~/.cogbot/projects`. Each checkout path has separate memory, skills and server configuration. Moving the checkout selects a new profile. Try `/remember Run tests with pytest`, restart, then run `/memory`. Use `/clear` to clear chat. Saved notes persist until removed. Keep secrets out of notes.
+
+Inspect the bundled workflow with `/skills cogbot-regression`. Ask Cogbot to use it on a bug. The model can request approval to update skills or save a note. It can also ask to delegate up to three independent read-only investigations to Hermes agents using the current model. Their tool access is limited to listing, reading, searching and checking the project.
+
+For MCP, edit only the `mcp_servers` section of the profile's `config.yaml`. Keep tool search off and compression enabled. Substitute a trusted local server and interpreter in this example, restart the CLI, then run `/mcp connect`.
+
+```yaml
+mcp_servers:
+  example:
+    command: python
+    args: ["C:/trusted/example_server.py"]
+```
+
+Check the configuration before approving startup. Each MCP invocation needs another approval in code mode. Disconnect with `/mcp disconnect`. The browser tool uses Hermes browser automation and requires a compatible local browser setup. Review the entire Python snippet before allowing it. **Browser code and MCP servers can act directly on your computer, files, network and signed-in sessions.** Their effects are independent of the edit preview and cannot be undone by `/discard`.
+
 ## Project boundaries and testing
 
 In a Git checkout the nearest repository root is used, even from a nested directory. Tracked UTF-8 working copies are included by default. Use `cogbot --include-untracked` to add non-ignored untracked files. In a folder without Git, Cogbot uses the current directory, omitting hidden files and folders, common build folders and nested repositories. It skips links, binary files, common secret paths and suspected embedded credentials. Limits are 512 KiB per file and 32 MiB of total text. Use `--repo PATH` to select another project.
 
-The model cannot run arbitrary terminal commands through Cogbot. To allow a specific test command, start with `cogbot --test python -m unittest discover`. Keep `--test` last. The agent can request that exact command in code mode. Type `run` to approve execution against a temporary copy of readable files with pending edits. Output may be sent to the model. **This executes code with your OS permissions and network access.** The temporary copy is not a security sandbox. Use trusted projects and inspect proposed code before execution. Dependencies and excluded files may need manual testing.
+These file filters apply to Cogbot's project tools. Hermes can also load project context files such as AGENTS.md. Open trusted projects only.
+
+In code mode Hermes can propose an executable and arguments. You can also specify a test command using `cogbot --test python -m unittest discover`. Keep `--test` last. This adds a shortcut and does not restrict other proposals. Inspect each command and the proposed edits, then type `run` to approve a single execution in a temporary copy of readable files with pending edits. Output may be sent to the model. **This executes code with your OS permissions and network access.** The temporary copy provides no security sandbox. Dependencies and excluded files may need manual testing.
 
 The save operation checks for stale files first. Replacement is atomic per file. A failed batch may be partially applied. Review `git diff` and `git status` including new files. No automatic commits or pushes.
 
 ## Development
 
-The installed command uses the dependency-free portable loop. To use the full upstream Hermes runtime, use a full checkout and run `.\cogbot\run.ps1` or `bash cogbot/run.sh` from that checkout with `--repo PATH`. These launchers provision the upstream environment. Hermes may retain its own runtime logs under `~/.cogbot/hermes`. The Claude route in the portable client requires no Anthropic SDK.
+Use `cogbot --lite` for the dependency-free portable loop with file tools, edit previews and optional predefined tests. The Hermes-only commands, browser, model-proposed terminal, subagents and MCP integrations are unavailable there. Installing with `install.py --lite` skips provisioning and requires explicit `--lite` when launching. Cogbot never falls back silently.
 
 Run `python -m unittest discover -s cogbot/tests -v` from the repository root. Tests use fixtures and loopback servers. The optional registry test uses `COGBOT_TEST_HERMES=1` with Hermes dependencies installed. The Windows-only test creates and deletes a synthetic vault entry under a unique name.
 

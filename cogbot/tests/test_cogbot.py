@@ -129,7 +129,9 @@ class Fixture(unittest.TestCase):
         command = [sys.executable, "-c", "import os,calc; assert calc.add(2,3)==5; assert 'OPENAI_API_KEY' not in os.environ"]
         self.work.edit("calc.py", "a-b", "a+b")
         tools = Tools(self.work, "code", command)
-        with patch.object(sys.stdin, "isatty", return_value=True), patch.dict(os.environ, {"OPENAI_API_KEY": "example"}):
+        for stream in (sys.stdin, sys.stdout, sys.stderr):
+            self.enterContext(patch.object(stream, "isatty", return_value=True))
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "example"}):
             with patch("builtins.input", return_value="no"):
                 self.assertIn("declined", tools.call("cog_test", {}))
             with patch("builtins.input", return_value="run"):

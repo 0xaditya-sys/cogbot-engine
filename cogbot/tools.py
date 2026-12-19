@@ -5,8 +5,12 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 
 from .workspace import SECRET, safe_display
+
+
+PROMPT_LOCK = threading.Lock()
 
 
 def schema(name, description, **fields):
@@ -31,11 +35,12 @@ def schemas(mode, test):
 
 def run_test(work, command):
     """For trusted projects only. The copy prevents ordinary test writes to the original."""
-    if not sys.stdin.isatty():
-        raise ValueError("Test requires an interactive terminal.")
-    print(safe_display("Run on host in temporary copy: " + repr(command)), file=sys.stderr)
-    if input("This executes project code with your OS permissions. Type run to allow: ") != "run":
-        raise ValueError("Test declined.")
+    with PROMPT_LOCK:
+        if not all(stream.isatty() for stream in (sys.stdin, sys.stdout, sys.stderr)):
+            raise ValueError("Test requires an interactive terminal.")
+        print(safe_display("Run on host in temporary copy: " + ascii(command)), file=sys.stderr)
+        if input("This executes project code with your OS permissions. Type run to allow: ") != "run":
+            raise ValueError("Test declined.")
     env = {k: v for k, v in os.environ.items()
            if k.upper() in {"PATH", "LANG", "SYSTEMROOT", "WINDIR", "PATHEXT", "COMSPEC"}}
     with tempfile.TemporaryDirectory(prefix="cogbot-test-") as folder:
