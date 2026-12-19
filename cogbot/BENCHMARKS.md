@@ -1,3 +1,51 @@
+# Cogbot 0.10 coding evaluation
+
+December 20, 2026 · [Per-attempt records](bench/results-v0.10.jsonl) · [Issue grader](bench/issues.py) · [Workflow](../.github/workflows/cogbot-issues.yml)
+
+## Historical GitHub issues
+
+With Docker feedback enabled, Qwen solved **2 of 3** and Gemma solved **0 of 3**. Each issue used a pinned revision of [Humanize](https://github.com/python-humanize/humanize). Both models ran on the same three bugs. These six attempts measure a narrow Python repair task. The 0.9 comparison across clients and languages is a separate experiment below.
+
+| Public issue | Qwen 3.5 9B | Gemma 4 E4B |
+| --- | --- | --- |
+| [#57](https://github.com/python-humanize/humanize/issues/57) · Format zero without raising a math domain error | Passed | Unchanged |
+| [#62](https://github.com/python-humanize/humanize/issues/62) · Return `NaN` for a NaN input | Passed | Unchanged |
+| [#171](https://github.com/python-humanize/humanize/issues/171) · Treat a tiny negative interval as a moment | Timed out | Failed checks |
+
+[Verification run](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50523596044) · [Engine revision](https://github.com/0xaditya-sys/cogbot-engine/commit/4fa7125d7bae06ceb10c69248b26df05137d0a43)
+
+Each trial first reproduced the bug on a pinned revision in Docker. Cogbot received a short issue summary and the actual package source, without upstream history, tests or the reference fix. The harness invoked the proposal path directly, with a fixed reproducer approved for up to three runs. A repeat proposal stopped the loop early. A pass required an edit confined to the expected source file and a separate network-disabled Docker run that checked the bug and additional ordinary cases. The extra assertions were outside the model workspace. The full upstream suite was outside the scope of this check.
+
+Gemma's numeric edits triggered Python validation and left no pending change. Its time formatting proposal still returned a day for a negative microsecond. Qwen reached the 1,200-second limit on #171. That job failed and the score includes the timeout.
+
+Both models used full Hermes and local Ollama on Ubuntu GitHub-hosted CPU runners. The workflow checked the model IDs `56671c2ab938` and `dc35e8d9c606`. Settings were seed 47, temperature 0, a 65,536-token context, 1,536 output tokens per response, seven steps per turn and a 1,200-second evaluation limit. Times in the records cover the proposal and grading loop after baseline reproduction. A timeout counts as a miss.
+
+The [earlier development run](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50522964824) scored 2/6. Qwen passed the numeric cases and timed out on #171 at 540 seconds. Gemma left #57 unchanged and failed the other checks. A Docker download failed before inference on Gemma #57 and was retried. We then changed the engine, enabled feedback and extended the time limit, so this pair of runs cannot isolate the effect of feedback.
+
+## Checking two related files
+
+The [autonomy fixture](bench/autonomous.py) requires a core pricing function and its public wrapper to change together. A separate Docker run checks the resulting behavior. The harness also checks that the proposal matches the saved task, the working files remain untouched and a `ready` task has passing tests and evidence for every requirement.
+
+In an [early run](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50523352809), Qwen changed only the core, yet the reviewer credited both requirements. The failed Docker check kept it in `needs-review`. Gemma passed. For a uniquely resolved pair, the reviewer now has to cite a changed line in the caller for an explicit API requirement.
+
+| [Release candidate](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50524346875) | Files changed | Docker | Supported requirements | Task state |
+| --- | --- | --- | --- | --- |
+| qwen3.5:9b | 2 | Passed | 1/2 | needs-review |
+| gemma4:e4b | 2 | Failed | 1/2 | needs-review |
+
+Qwen passed the behavior checks but did not supply a valid changed-line citation for the API requirement. Gemma changed both files but used fractional dollars where the tests expected integer cents. This fixture tests a single small project. A successful workflow means the harness checked the recorded outcome, including any model failure.
+
+## Repeated repository lookups
+
+The [scale test](bench/scale.py) builds a synthetic in-memory project with 20,000 short Python files. Each query must return the implementation, its caller and a test, with matching results across both lookup paths. On the [release candidate](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50524346876), changing one caller reparsed one file and discarding restored the call link.
+
+| Runner | Queries matched | Cold index and call graph | Median with snapshot rescan | Median with cached snapshot |
+| --- | --- | --- | --- | --- |
+| Ubuntu | 100/100 | 1,344 ms | 2.134 ms | 0.019 ms |
+| Windows | 100/100 | 2,080 ms | 2.934 ms | 0.030 ms |
+
+Both warm measurements use the same build. Each cached lookup immediately follows the same query with the snapshot shortcut disabled. These timings exclude reading a repository from disk and model generation. They do not measure end-to-end task latency.
+
 # Cogbot 0.9 coding evaluation
 
 December 19, 2026 · [300 scored attempts](bench/results-v0.9.jsonl) · [50 tasks](bench/tickets.py) · [Scorer](bench/compare.py)

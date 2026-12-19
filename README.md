@@ -16,7 +16,9 @@ Open a project and type `cogbot`. Setup asks for your provider, model, optional 
 
 [Linux and macOS](cogbot/README.md#install-on-linux-macos-or-wsl) · [Benchmark results and limitations](cogbot/BENCHMARKS.md)
 
-**New in 0.9** · Type `/auto TASK` to plan a change, coordinate edits across files and check the result against your requirements. Use `/background TASK` to keep working after you close the CLI. Reopen the same project, run `/tasks`, then `/collect ID` and review the diff. Only `/apply` writes the proposal. [See the task guide](cogbot/README.md#autonomous-tasks) for test setup, approvals and limits.
+**New in 0.10** · Preview a public bug report with `/issue owner/repo#123` in a local checkout. Add `--verify` to test a proposed fix and repair it using an approved Docker command. Cogbot links compiler locations with current source and nearby definitions, reuses unchanged repository indexes and checks requirement evidence against the actual diff. [Read the issue guide](cogbot/README.md#work-on-a-public-github-issue).
+
+Type `/auto TASK` to plan a change, coordinate edits across files and check the result against your requirements. Use `/background TASK` to keep working after you close the CLI. Reopen the same project, run `/tasks`, then `/collect ID` and review the diff. Only `/apply` writes the proposal. [See the task guide](cogbot/README.md#autonomous-tasks) for test setup, approvals and limits.
 
 Cogbot can find code by concept and follow calls across files. Try `/find invoice calculation`, then `/trace calculate_total` using a symbol from your project. Use `/map` for an overview, `/impact PATH` for dependencies and `/context TASK` to preview source selection. Type `/` to browse commands and press Ctrl+G to switch modes. Review proposed edits with `/diff` and continue later with `cogbot --resume`. Recent chat, proposed files and undo snapshots are stored locally in plain text. Use `--no-save` for memory-only checkpoints.
 
