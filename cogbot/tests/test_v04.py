@@ -93,6 +93,13 @@ class Project(unittest.TestCase):
               "-last\n\\ No newline at end of file\n+end\n\\ No newline at end of file\n")
         self.assertEqual(work.edits["a"], "one\ntwo\nsame\nend")
 
+    def test_first_newline_preserves_patch_style(self):
+        (self.root / "single").write_bytes(b"old")
+        work = Workspace(self.root)
+        stage(work, "--- a/single\n+++ b/single\n@@ -1 +1,2 @@\n-old\n"
+              "\\ No newline at end of file\n+first\r\n+second\r\n")
+        self.assertEqual(work.edits["single"], "first\r\nsecond\r\n")
+
     def test_reject_invalid_patch_atomically(self):
         self.work.edit("ui.ts", "1", "2")
         before = self.work.edits.copy()

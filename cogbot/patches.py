@@ -8,12 +8,15 @@ EOF = r"\ No newline at end of file"
 def stage(work, patch):
     if not isinstance(patch, str) or len(patch) > 1_500_000:
         raise ValueError("Invalid or oversized patch.")
-    lines = patch.replace("\r\n", "\n").split("\n")
+    lines = patch.split("\n")
+    crlf = {i for i, line in enumerate(lines) if line.endswith("\r")}
+    for i in crlf:
+        lines[i] = lines[i][:-1]
     if lines and not lines[-1]:
         lines.pop()
     before = work.edits.copy()
     try:
-        paths = parse(work, lines)
+        paths = parse(work, lines, crlf)
         if not paths:
             raise ValueError("Expected a unified diff with --- and +++ headers.")
     except BaseException:
@@ -22,7 +25,7 @@ def stage(work, patch):
     return "Proposed for review: " + ", ".join(paths)
 
 
-def parse(work, lines):
+def parse(work, lines, crlf):
     pos, paths = 0, []
     while pos < len(lines):
         if lines[pos].startswith("diff --git "):
@@ -41,6 +44,7 @@ def parse(work, lines):
             raise ValueError(f"Check whether {name} exists in the snapshot.")
         old = old or ""
         newline = "\r\n" if "\r\n" in old else "\n"
+        has_ending = "\n" in old
         source = old.splitlines(keepends=True)
         pos += 2
         cursor, output, hunks = 0, [], 0
@@ -61,7 +65,8 @@ def parse(work, lines):
                     raise ValueError("Incomplete hunk.")
                 prefix, text = lines[pos][0], lines[pos][1:]
                 pos += 1
-                ending = newline
+                # An empty or single unterminated file has no established EOL.
+                ending = "\r\n" if not has_ending and pos - 1 in crlf else newline
                 if pos < len(lines) and lines[pos] == EOF:
                     ending = ""
                     pos += 1
