@@ -326,6 +326,8 @@ def run(tools, opts, task):
             "to have saved or tested the proposal.")
         if paths:
             required = proposals.required_paths(task, paths)
+            if not proposals.PATH.search(task[:4000]):
+                grounded += "\nPossible source paths: " + ", ".join(paths) + ". Edit only what is necessary."
             return structured(AIAgent, tools, opts, grounded, names, paths, required, task=task)
     before = tools.work.edits.copy()
     answer = run_agent(AIAgent, opts, tools.work, grounded, prompt, names)

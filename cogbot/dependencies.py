@@ -1,10 +1,12 @@
-"""Incremental, static Python and JS/TS import relationships. No project imports."""
+"""Snapshot-only import and transitive dependency relationships."""
 import ast
 from collections import defaultdict
 from itertools import islice
 from pathlib import PurePosixPath
 import posixpath
 import re
+
+from . import links
 
 JS = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts")
 RELATIVE = re.compile(r"""(?:\bfrom\s+|\bimport\s*(?:\(\s*)?|\brequire\s*\(\s*)['"](\.\.?/[^'"\n]+)['"]""")
@@ -17,6 +19,9 @@ def test_path(path):
 
 def imports(path, source):
     folder, ext = posixpath.dirname(path), PurePosixPath(path).suffix
+    if ext == ".rs":
+        yield from links.rust_modules(path, source)
+        return
     if ext in JS:
         for match in RELATIVE.finditer(source):
             name = posixpath.normpath(posixpath.join(folder, match[1]))
@@ -58,10 +63,12 @@ class Graph:
         self.specs.pop(path, None)
         self.dirty = True
 
-    def build(self, rows):
+    def build(self, rows, units):
         if not self.dirty:
             return self
         aliases = {}
+        rules = links.ts_paths(rows)
+        go = links.go_edges(rows, units)
         # Prefer an exact local module to its package initializer.
         for path in sorted(rows):
             stem, ext = posixpath.splitext(path)
@@ -71,6 +78,8 @@ class Graph:
                     aliases.setdefault(stem[:-6], path)
                 if ext in (".ts", ".tsx"):
                     aliases.setdefault(stem + ".js", path)
+            elif ext == ".rs":
+                aliases.setdefault(stem.removesuffix("/mod"), path)
             elif ext in (".py", ".pyi"):
                 key = stem.removesuffix("/__init__")
                 aliases.setdefault(key, path)
@@ -82,6 +91,17 @@ class Graph:
             if path not in self.specs:
                 self.specs[path] = tuple(islice(imports(path, source), 256))
             deps = {q if q in rows else aliases.get(q) for q in self.specs[path]}
+            if path.endswith(JS):
+                specs = units[path].modules
+                if rules and not specs:
+                    specs = set(re.findall(r"""(?:from|import)\s*['"]([^'"]+)['"]""", source))
+                for spec in specs:
+                    for q in links.mapped(path, spec, rules):
+                        candidate = q if q in rows else aliases.get(q)
+                        if candidate:
+                            deps.add(candidate)
+                            break
+            deps.update(go.get(path, ()))
             self.forward[path] = deps - {None, path}
             for dep in self.forward[path]:
                 self.reverse[dep].add(path)
@@ -98,4 +118,8 @@ class Graph:
 
     def describe(self, path, limit=12):
         groups = self.neighbors(path)
+        indirect = [chain for chain in links.walk(path, self.reverse) if len(chain) > 2]
+        if indirect:
+            groups["Indirect tests"] = [p[-1] for p in indirect if test_path(p[-1])]
+            groups["Indirect importers"] = [p[-1] for p in indirect if not test_path(p[-1])]
         return "\n".join(f"{k} ({len(v)})  " + (", ".join(v[:limit]) or "—") for k, v in groups.items())

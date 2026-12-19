@@ -91,7 +91,7 @@ def cogbot(task):
     from cogbot.shell import Session
     from cogbot.credentials import Keys
     from types import SimpleNamespace
-    opts = SimpleNamespace(repo=Path.cwd(), include_untracked=False, keys=Keys(), mode="code", runtime="hermes",
+    opts = SimpleNamespace(repo=Path.cwd(), include_untracked=False, keys=Keys(), mode="code", runtime="hermes", access="files",
                            provider=os.getenv("COGBOT_BENCH_PROVIDER", "ollama"), model=MODEL, port=11434, steps=7, no_save=True, test=None)
     cli = Session(opts)
     cli.refresh()

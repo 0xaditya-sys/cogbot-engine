@@ -186,6 +186,8 @@ def install(bundle, uv):
             subprocess.run([str(runtime), "sync", "--managed-python", "--python", "3.14", "--frozen",
                             "--no-install-project", "--extra", "anthropic", "--extra", "mcp"],
                            cwd=target, env=env, check=True)
+            subprocess.run([str(python(target)), "-I", str(target / "cogbot/provision.py"), str(runtime)],
+                           cwd=target, env=env, check=True)
             verify(target)
         except BaseException:
             shutil.rmtree(target, ignore_errors=True)

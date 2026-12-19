@@ -26,7 +26,10 @@ HELP = """
   /memory [remove TEXT]     Read notes or remove a unique matching note
   /skills [NAME]            List or view reusable skills
   /mcp [connect|disconnect]  Manage trusted tools for this project
-  /impact PATH              Show imports, direct callers and tests
+  /map                      Show central files and parser coverage
+  /find DESCRIPTION         Search local concepts and related code
+  /trace [PATH:]SYMBOL      Follow calls and callers up to three hops
+  /impact PATH              Show direct and indirect importers and tests
   /context TASK             Preview automatic source selection offline
   /index [query]            Show indexed files and symbols
   /sessions  /resume [id]   List or reopen saved sessions in this project
@@ -253,6 +256,19 @@ class Session:
                 if arg == self.session_id:
                     self.reset()
                 print("Checkpoint deleted.")
+        elif cmd in ("/map", "/find", "/trace"):
+            if not arg and cmd != "/map":
+                raise ValueError("Use /find DESCRIPTION or /trace [PATH:]SYMBOL.")
+            if not self.work.edits:
+                self.refresh()
+            index = self.work.index()
+            if cmd == "/map":
+                answer = index.overview()
+            elif cmd == "/find":
+                answer = index.find(arg)
+            else:
+                answer = index.calls().trace(arg)
+            print(safe_display(answer or "No matches."))
         elif cmd in ("/impact", "/context"):
             if not arg:
                 raise ValueError("Supply an indexed path for /impact or a task for /context.")

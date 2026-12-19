@@ -166,6 +166,8 @@ with tempfile.TemporaryDirectory() as temp, ThreadingHTTPServer(("127.0.0.1", 0)
         with zipfile.ZipFile(Path.home() / ".cogbot" / "cogbot.pyz") as bundle:
             root, python = json.loads(bundle.read("runtime.json"))
     seen.clear()
+    subprocess.run([python, "-I", str(Path(__file__).resolve().with_name("parsers.py")), root],
+                   cwd=project, check=True, timeout=90)
     subprocess.run([python, "-I", str(Path(__file__).resolve().with_name("integrations.py")),
                     root, str(server.server_port)], cwd=project, stdin=subprocess.DEVNULL,
                    check=True, timeout=180)

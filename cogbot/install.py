@@ -68,6 +68,8 @@ def provision(root, home):
                         "import sys;sys.path.insert(0,sys.argv[1]);from run_agent import AIAgent;"
                         "import tools.schemas, anthropic, mcp, browser_harness", str(root)],
                        cwd=root, env=env, check=True)
+    subprocess.run([str(python), "-I", str(root / "cogbot/provision.py"), str(uv)],
+                   cwd=root, env=env, check=True)
     return [str(root), str(python)]
 
 

@@ -39,8 +39,15 @@ def stage_batch(work, edits):
 
 
 def local_scope(work, task):
-    """Use constrained generation only for explicitly named, visible source with a match."""
+    """Constrain named source or a connected edit covering every file in a small snapshot."""
     paths = tuple(dict.fromkeys(p for p in PATH.findall(task[:4000]) if p in work.base))
+    if not paths and not PATH.search(task[:4000]) and len(work.base) <= 4:
+        # Only constrain an inferred edit when the selected excerpts cover every path.
+        # Larger or ambiguous scopes retain the regular tool loop.
+        evidence = snippets(work, task)
+        if "[Definition " in evidence and not re.search(r"(?i)\b(?:create|new file|add a file)\b", task):
+            if all(re.search(r"^" + re.escape(p) + r" lines ", evidence, re.M) for p in work.base):
+                return tuple(sorted(work.base))
     if not 1 <= len(paths) <= 2:
         return ()
     source = snippets(work, task)

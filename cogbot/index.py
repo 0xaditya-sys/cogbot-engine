@@ -4,6 +4,7 @@ import heapq
 from pathlib import PurePosixPath
 import re
 from .dependencies import Graph
+from . import syntax, links, meaning
 
 DECL = re.compile(
     r"^[ \t]*(?:(?:export|default|async|public|private|protected|static|abstract|pub|final|declare)\s+)*"
@@ -31,6 +32,9 @@ class RepoIndex:
     def __init__(self):
         self.rows = {}
         self.graph = Graph()
+        self.units = {}
+        self.semantic = meaning.Meaning()
+        self._calls = None
         self.postings = defaultdict(set)
         self.symbol_count = 0
         self.changed = 0
@@ -45,14 +49,19 @@ class RepoIndex:
             if path in self.rows:
                 self.remove(path)
             self.graph.invalidate(path)
+            self._calls = None
+            unit = syntax.parse(path, text, declarations)
+            unit.defs = unit.defs[:max(0, min(512, 100_000-self.symbol_count))]
+            self.units[path] = unit
             symbols = []
             keywords = terms(path)
             if self.symbol_count < 100_000:
-                for symbol, line in declarations(text):
+                for item in unit.defs:
+                    symbol, line = item.leaf, item.first
                     symbols.append((symbol, line))
                     keywords.update(terms(symbol))
-                    if len(symbols) >= 200 or len(keywords) >= 512:
-                        break
+
+            self.semantic.add(path, text, symbols)
             for term in keywords:
                 self.postings[term].add(path)
             self.rows[path] = text, symbols, keywords
@@ -62,6 +71,9 @@ class RepoIndex:
 
     def remove(self, path):
         self.graph.invalidate(path)
+        self.units.pop(path)
+        self._calls = None
+        self.semantic.remove(path)
         _, symbols, keys = self.rows.pop(path)
         self.symbol_count -= len(symbols)
         for key in keys:
@@ -70,7 +82,25 @@ class RepoIndex:
                 del self.postings[key]
 
     def dependencies(self):
-        return self.graph.build(self.rows)
+        return self.graph.build(self.rows, self.units)
+
+    def calls(self):
+        if self._calls is None:
+            self._calls = links.Calls(self.units, self.dependencies())
+        return self._calls
+
+    def find(self, query, limit=10):
+        lines = []
+        for path, score in self.semantic.rank(query, limit):
+            names = self.rows[path][1]
+            lines.append(f"{score:.2f}  {path}  " + ", ".join(f"{n}:{line}" for n,line in names[:5]))
+        return "\n".join(lines)
+
+    def overview(self, limit=16):
+        graph = self.dependencies()
+        order = sorted(self.rows, key=lambda p: (-len(graph.reverse[p]), -len(graph.forward[p]), p))
+        return "\n".join(f"{p}  {self.units[p].parser}  {len(self.rows[p][1])} symbols  "
+                         f"{len(graph.reverse[p])} importers  {len(graph.forward[p])} imports" for p in order[:limit])
 
     def matches(self, query, limit=20):
         query = query.strip()[:512]

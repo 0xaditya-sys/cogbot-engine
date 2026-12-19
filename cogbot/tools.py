@@ -19,7 +19,7 @@ def schema(name, description, **fields):
 def schemas(mode, test):
     result = [
         schema("cog_impact", "Find direct imports, callers and tests for an indexed project path.", path="string"),
-        schema("cog_index", "Find relevant files and symbol declarations with line numbers. Use names or keywords.", query="string"),
+        schema("cog_index", "Find files by symbol, find:description for semantic retrieval, trace:[path:]symbol for call chains, or map: for central files.", query="string"),
         schema("cog_files", "List project text paths containing a substring. Use empty string for all. Offset starts at 0.", contains="string", offset="integer"),
         schema("cog_read", "Read up to 160 numbered lines of a file, starting at line 1 or later.", path="string", start="integer"),
         schema("cog_search", "Literal case-sensitive search across readable files.", text="string"),
@@ -103,7 +103,15 @@ class Tools:
         if name == "cog_impact":
             return self.work.index().dependencies().describe(args["path"])
         if name == "cog_index":
-            return self.work.index().search(args["query"]) or "No matches. Try cog_search."
+            index = self.work.index()
+            kind, _, query = args["query"].partition(":")
+            if kind == "map" and _:
+                return index.overview()
+            if kind == "trace" and _:
+                return index.calls().trace(query)
+            if kind == "find" and _:
+                return index.find(query) or "No semantic matches."
+            return index.search(args["query"]) or index.find(args["query"]) or "No matches. Try cog_search."
         if name == "cog_batch":
             return stage_batch(self.work, args["edits"])
         if name == "cog_patch":

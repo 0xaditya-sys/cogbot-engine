@@ -2,7 +2,10 @@
 import ast
 import builtins
 import symtable
-from collections import Counter
+from itertools import islice
+from . import meaning
+from .links import Site, walk
+from .dependencies import test_path
 import re
 from pathlib import PurePosixPath
 from .index import declarations
@@ -49,7 +52,10 @@ def snippets(work, task):
     explicit = [p for p in dict.fromkeys(PATH.findall(task[:4000])) if p in files]
     names = list(dict.fromkeys(NAMES.findall(task[:4000])))
     chunks = []
-    if not explicit and not PATH.search(task[:4000]):
+    if not explicit:
+        dotted = PATH.findall(task[:4000])
+        if dotted and not all("/" not in token and work.index().calls().lookup(token) for token in dotted):
+            return ""
         return inferred(work, task, names)
     for path in explicit[:4]:
         source = files[path]
@@ -63,6 +69,12 @@ def snippets(work, task):
             last = min(last, first + 55, len(lines))
             if last >= first:
                 chunks.append(f"{path} lines {first}-{last}\n" + "\n".join(lines[first-1:last]))
+    if explicit and not re.search(r"(?i)\bonly (?:edit|change|modify)\b",task):
+        index = work.index()
+        primary = [site for site in seeds(index, names) if site.path in explicit]
+        for site, why in islice(evidence(index, primary), 6):
+            if site.path not in explicit:
+                chunks.append(excerpt(index, site, why))
     return "\n\n".join(chunks)[:(4200 if len(explicit) <= 2 else 7600)]
 
 
@@ -145,35 +157,87 @@ def conflicting_returns(tree):
     return conflicts
 
 
-def inferred(work, task, names):
-    """Use declarations rather than a blind file prefix when no path was supplied."""
-    index = work.index()
-    wanted = {n for n in names if len(n) >= 4}
-    counts = Counter(name for _, symbols, _ in index.rows.values() for name, _ in symbols if name in wanted)
-    wanted = {name for name in wanted if counts[name] == 1}
-    if not wanted:
-        return ""
-    chunks = []
-    for path in index.matches(task, 12):
-        source, symbols, _ = index.rows[path]
-        hit = next(((name, line) for name, line in symbols if name in wanted), None)
-        if not hit:
+def seeds(index, names):
+    """Pick exact symbols first. Duplicate names must be linked, never guessed."""
+    calls = index.calls()
+    result = []
+    for name in names[:80]:
+        if len(name) < 3 or name.lower() in {"the", "for", "and", "fix", "edit", "code", "file", "use"}:
             continue
-        name, line = hit
-        block = "\n".join(source.splitlines()[line-1:line+23])
-        chunks.append(f"{path} from line {line}\n" + block[:1800])
-        refs = index.dependencies().neighbors(path)
-        for kind in ("Tests", "Imported by"):
-            for other in refs[kind][:4]:
-                lines = index.rows[other][0].splitlines()
-                row = next((i for i, s in enumerate(lines) if name in s and "import " not in s), None)
-                if row is not None:
-                    start = max(0, row-2)
-                    chunks.append(f"{kind} {other} from line {start+1}\n" + "\n".join(lines[start:row+4])[:620])
-                    break
-        if len(chunks) >= 4:
+        found = calls.lookup(name)
+        if len(found) == 1:
+            result.extend(found)
+        elif 1 < len(found) <= 4:
+            related = set(found)
+            connected = {found[0]}
+            for _ in found:
+                for site in tuple(connected):
+                    connected.update((calls.out[site] | calls.incoming[site]) & related)
+            if related == connected:
+                result.extend(found)
+        if len(result) >= 4:
             break
-    return "\n\n".join(chunks)[:5000]
+    return list(dict.fromkeys(result))[:4]
+
+
+def evidence(index, primary):
+    """Follow calls in both directions, retaining a relevant test even for a deep wrapper."""
+    calls = index.calls()
+    seen = set()
+    for site in primary:
+        seen.add((site.path, site.line))
+        yield site, "Definition"
+    for site in primary:
+        paths = list(walk(site, calls.out, depth=3, limit=16))
+        reverse = list(walk(site, calls.incoming, depth=3, limit=24))
+        queue = [(p, "Test") for p in reverse if test_path(p[-1].path)]
+        queue += [(p, "Callee") for p in paths] + [(p, "Caller") for p in reverse]
+        for chain, kind in queue:
+            node = chain[-1]
+            if node.name == "<module>":
+                node = next((s for s in calls.sites[chain[-2]] if s.path == node.path), node)
+            if (node.path, node.line) in seen:
+                continue
+            seen.add((node.path, node.line))
+            yield node, f"{kind} ({len(chain)-1} hop)"
+
+
+def excerpt(index, site, label):
+    unit = index.units[site.path]
+    lines = index.rows[site.path][0].splitlines()
+    symbol = next((d for d in unit.defs if d.first == site.line and d.name == site.name), None)
+    start = site.line-1 if symbol else max(0, site.line-3)
+    end = min(len(lines), symbol.last if symbol else site.line+4, start+40)
+    header = f"{site.path} lines {start+1}-{end} [{label} {site.name}]"
+    return header + "\n" + "\n".join(lines[start:end])[:1600 if label == "Definition" else 780]
+
+
+def inferred(work, task, names):
+    index = work.index()
+    primary = seeds(index, names)
+    if not primary:
+        if any(len(index.calls().lookup(n)) > 1 for n in names[:80]):
+            return ""
+        concepts = set(meaning.words(task))
+        if len(concepts) < 2:
+            return ""
+        ranked = index.semantic.rank(task, 3)
+        if not ranked:
+            return ""
+        chunks = []
+        for path, score in ranked:
+            if score < 0.4:
+                break
+            source = index.rows[path][0].splitlines()
+            if not source:
+                continue
+            def relevance(i):
+                return len(set(meaning.words(source[i][:300])) & concepts)
+            line = max(range(min(500, len(source))), key=relevance)
+            chunks.append(excerpt(index, Site(path, "<match>", line+1), "Semantic candidate"))
+        return "\n\n".join(chunks)[:3200]
+    return "\n\n".join(excerpt(index, site, why) for site, why in
+                         islice(evidence(index, primary), 8))[:5000]
 
 
 def broken_initializers(tree):
