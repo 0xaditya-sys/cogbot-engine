@@ -1,5 +1,8 @@
 name: Cogbot historical issues
 on:
+  push:
+    branches: [cogbot-v0.10]
+    paths: [".github/workflows/cogbot-issues.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -47,7 +50,7 @@ jobs:
           ref: ${{ matrix.ticket.sha }}
           path: upstream
           persist-credentials: false
-      - name: Reproduce baseline and grade the in-memory proposal in Docker
+      - name: Verify against a reproducer and grade separately in Docker
         run: |
           python -I cogbot/bench/issues.py | tee issues.log
           grep '^ISSUE ' issues.log >> "$GITHUB_STEP_SUMMARY"

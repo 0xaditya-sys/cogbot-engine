@@ -8,6 +8,7 @@ import sys
 import tempfile
 import time
 from types import SimpleNamespace
+from unittest.mock import patch
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -78,7 +79,23 @@ def evaluate(number):
             raise RuntimeError(f"Baseline did not reproduce: {output[-400:]}")
         print("REPRODUCED", number, failure, flush=True)
         started = time.monotonic()
-        issues.propose(chat, report)
+        reproduction = {
+            "57": "print(h.metric(0))",
+            "62": 'actual=h.metric(math.nan)\nassert actual=="NaN", ("NaN input",actual)',
+            "171": 'from datetime import timedelta\nactual=h.naturaldelta(timedelta(microseconds=-1))\nassert actual=="a moment", ("-1 microsecond", actual)'
+        }[number]
+        check = ["python", "-B", "-c", HEADER + reproduction]
+        if runner.execute(chat.work, check, approved=True)[0] != 1:
+            raise RuntimeError("Reproducer unexpectedly passed on the baseline")
+        opts.test = check.copy()
+
+        def approve(details, word):
+            if (word != "verify" or chat.work.root != project.resolve() or chat.work.sandbox != "docker"
+                    or runner.describe(chat.work, check) not in details):
+                raise ValueError("Unexpected authorization request")
+
+        with patch.object(runner, "authorize", side_effect=approve):
+            issues.propose(chat, report, verify=True)
         files = sorted(chat.work.edits)
         outcome = "unchanged" if not files else "out-of-scope"
         if files == ["humanize/" + target]:
@@ -96,4 +113,4 @@ if __name__ == "__main__":
         with zipfile.ZipFile(Path.home() / ".cogbot" / "cogbot.pyz") as z:
             _, python = json.loads(z.read("runtime.json"))
         subprocess.run([python, "-I", "-X", "utf8", str(Path(__file__).resolve()), "--evaluate"],
-                       check=True, timeout=540)
+                       check=True, timeout=1200)

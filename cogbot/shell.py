@@ -35,7 +35,7 @@ HELP = """
   /index [query]            Show indexed files and symbols
   /sessions  /resume [id]   List or reopen saved sessions in this project
   /new  /delete-session ID  Start fresh or delete a saved checkpoint
-  /issue OWNER/REPO#N       Preview a public issue and propose a local fix
+  /issue [--verify] URL     Preview a public issue and propose a local fix
   /auto TASK                Plan, implement, check and repair a proposal
   /background TASK          Start a detached local task
   /tasks  /task ID          List tasks or inspect requirements and evidence

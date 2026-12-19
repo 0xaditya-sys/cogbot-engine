@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from cogbot import autonomy, diagnostics, engine, issues, runner
+from cogbot import autonomy, diagnostics, engine, focus, issues, runner
 from cogbot.credentials import Keys
 from cogbot.shell import Session
 from cogbot.workspace import Workspace
@@ -21,6 +21,22 @@ class Intelligence(unittest.TestCase):
         (self.root / "price.py").write_text("def total(n):\n    return n\n")
         (self.root / "order.py").write_text("from price import total\nprint(total(1, 2))\n")
         self.work = Workspace(self.root)
+
+    def test_removed_assignment_detected_before_apply(self):
+        from cogbot.tools import Tools
+        self.work.base["calc.py"] = "def fee(n):\n    tax = n * 2\n    return tax + 4\n"
+        batch = dict(edits=[dict(path="price.py", old="return n", new="return n*3"),
+                            dict(path="calc.py", old="tax = n * 2", new="if not n: return 0")])
+        response = json.loads(Tools(self.work, "code").call("cog_batch", batch))
+        self.assertIn("Unbound name 'tax'", response["error"])
+        self.assertFalse(self.work.edits)
+
+    def test_parameter_rename_and_global_extraction(self):
+        old = "def get(x): return x + 1"
+        for new in ("def get(y): return y + 1", "x = 2\ndef get(): return x + 1"):
+            focus.validate_imports("value.py", old, new)
+        with self.assertRaisesRegex(ValueError, "Unbound name"):
+            focus.validate_imports("value.py", old, "def get(y): return x + 1")
 
     def test_index_reuse_and_direct_mutation(self):
         idx = self.work.index()
@@ -147,3 +163,49 @@ class Intelligence(unittest.TestCase):
             self.assertNotIn("cog_test", tools.schemas)
             self.assertEqual(opts.access, "ask")
             self.assertFalse(opts.issue)
+
+    def test_verified_issue_repairs_using_only_the_approved_command(self):
+        opts = SimpleNamespace(repo=self.root, include_untracked=False, mode="code", model="fixture",
+                               provider="local", port=1234, access="ask", runtime="portable",
+                               test=["python", "order.py"], steps=4, keys=Keys(), no_save=True)
+        chat = Session(opts)
+        chat.refresh()
+
+        def edit(tools, opts, task):
+            self.assertTrue(tools.files_only)
+            self.assertIn("protected", tools.call("cog_edit", dict(path="order.py", old="print", new="ignore")))
+            if tools.work.edits:
+                self.assertIn("Called definition", task)
+                old, new = "total(n, *, tax)", "total(n, tax)"
+            else:
+                old, new = "total(n)", "total(n, *, tax)"
+            self.assertIn("result", tools.call("cog_edit", dict(path="price.py", old=old, new=new)))
+            return "Proposed"
+
+        with patch.object(issues, "fetch", return_value="total fails"), patch.object(engine, "portable", side_effect=edit), \
+                patch.object(runner, "authorize") as approve, patch.object(runner, "execute", side_effect=[
+                    (1, 'File "/work/order.py", line 2\nTypeError: bad arguments'), (0, "ok")]) as run:
+            chat.handle("/issue --verify org/repo#2")
+        self.assertEqual([c.args[1] for c in approve.call_args_list], ["issue", "verify"])
+        self.assertEqual(run.call_count, 2)
+        for call in run.call_args_list:
+            self.assertEqual(call.args[1], ["python", "order.py"])
+            self.assertTrue(call.kwargs["approved"])
+        self.assertIn("total(n, tax)", chat.work.edits["price.py"])
+        self.assertNotIn("tax", (self.root/"price.py").read_text())
+
+    def test_issue_verification_requires_docker_and_consent(self):
+        opts = SimpleNamespace(repo=self.root, include_untracked=False, mode="code", model="fixture",
+                               provider="local", port=1234, access="ask", runtime="portable",
+                               test=["python", "order.py"], steps=4, keys=Keys(), no_save=True)
+        chat = Session(opts)
+        chat.refresh()
+        with patch.object(runner, "authorize", side_effect=ValueError("declined")), \
+                patch.object(engine, "portable") as model, patch.object(runner, "execute") as run:
+            with self.assertRaisesRegex(ValueError, "declined"):
+                issues.propose(chat, "Fix total", verify=True)
+            chat.work.sandbox = "host"
+            with self.assertRaisesRegex(ValueError, "Docker"):
+                issues.propose(chat, "Fix total", verify=True)
+            run.assert_not_called()
+            model.assert_not_called()

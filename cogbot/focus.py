@@ -296,7 +296,47 @@ def validate_imports(path, old, new):
         return
     try:
         missing = unresolved_modules(new) - unresolved_modules(old or "")
+        lost = next(lost_bindings(old or "", new), None)
     except (SyntaxError, ValueError, RecursionError):
         return
+    if lost:
+        scope, name = lost
+        raise ValueError(f"Unbound name {name!r} in {path} ({scope}). You removed its binding but it is "
+                         "still used. Preserve the original assignment when adding special cases.")
     if missing:
         raise ValueError(f"Unbound name {sorted(missing)[0]!r} in {path}. Use an existing symbol or add its import.")
+
+
+def lost_bindings(old, new):
+    """Find previously local names that an edit turned into unresolved globals."""
+    def scopes(source):
+        root = symtable.symtable(source, "<proposal>", "exec")
+        symbols = root.get_symbols()
+        defined = {s.get_name() for s in symbols if s.is_assigned() or s.is_imported()}
+        bindings = {}
+        stack = [(root, ())]
+        while stack:
+            table, name = stack.pop()
+            if name:
+                local, unbound = set(), set()
+                for symbol in table.get_symbols():
+                    if symbol.is_local() or symbol.is_free():
+                        local.add(symbol.get_name())
+                    elif symbol.is_global() and symbol.is_referenced():
+                        unbound.add(symbol.get_name())
+                # Skip duplicate scopes such as overloads rather than conflating them.
+                bindings[name] = None if name in bindings else (local, unbound)
+            stack.extend((child, (*name, child.get_name())) for child in table.get_children()
+                         if child.get_name() not in ("lambda", "listcomp", "genexpr", "setcomp", "dictcomp"))
+        return defined, bindings
+
+    before, prior = scopes(old)
+    after, current = scopes(new)
+    known = set(vars(builtins)) | after | {"__file__", "__path__", "__cached__", "__spec__"}
+    for name in sorted(prior.keys() & current.keys()):
+        if not prior[name] or not current[name]:
+            continue
+        locals_before, _ = prior[name]
+        _, globals_now = current[name]
+        for symbol in sorted(((locals_before | before) & globals_now) - known):
+            yield ".".join(name), symbol
