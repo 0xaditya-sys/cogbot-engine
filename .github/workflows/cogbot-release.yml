@@ -101,7 +101,7 @@ jobs:
         run: |
           cp "$SIGNATURE" release-out/provenance.jsonl
           gh release create "$TAG" release-out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
-            --title "Cogbot Engine $TAG" --notes "Full Hermes CLI with public GitHub issue previews, compiler-guided repair, line-specific verification and cached repository queries. [Installation guide](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/cogbot/README.md) · [Benchmarks](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/cogbot/BENCHMARKS.md). Includes SHA-256 checksums and signed build provenance."
+            --title "Cogbot Engine $TAG" --notes "Full Hermes CLI with verified GitHub issue proposals, compiler-guided repair, line-specific verification and cached repository queries. [Installation guide](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/cogbot/README.md) · [Benchmarks](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/cogbot/BENCHMARKS.md). Includes SHA-256 checksums and signed build provenance."
   public-install:
     needs: [publish, build]
     runs-on: ${{ matrix.os }}

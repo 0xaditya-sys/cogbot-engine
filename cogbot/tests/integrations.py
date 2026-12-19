@@ -87,6 +87,18 @@ for line in sys.stdin:
         assert "x * 2" in chat.work.edits["example.py"] and "x * 2" not in src.read_text()
         assert runner.execute(chat.work, opts.test, approved=True)[0] == 0
         print("Full Hermes repair and live Docker retest passed.")
+        from cogbot import issues
+        opts.access = "ask"
+        chat = Session(opts)
+        chat.refresh()
+        with patch.object(issues, "fetch", return_value="double(4) raises AssertionError. Expected 8."), \
+                patch.object(runner, "authorize") as approval, patch.object(runner, "execute", wraps=runner.execute) as run:
+            chat.handle("/issue --verify org/repo#42")
+            assert [call.args[1] for call in approval.call_args_list] == ["issue", "verify"]
+            assert run.call_count == 1 and run.call_args.args[1] == opts.test
+        assert "x * 2" in chat.work.edits["example.py"] and "x * 2" not in src.read_text()
+        assert runner.execute(chat.work, opts.test, approved=True)[0] == 0
+        print("Issue preview with a test fixture, full Hermes proposal and live Docker verification passed.")
 
 
 if __name__ == "__main__":
