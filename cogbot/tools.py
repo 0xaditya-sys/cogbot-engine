@@ -44,6 +44,7 @@ class Tools:
         if server:
             self.schemas["cog_lsp"] = schema("cog_lsp", "Query symbols, hover, definition, references or diagnostics in a snapshot. Use 1-based line and column, both 1 for whole-file queries.",
                                               action="string", path="string", line="integer", column="integer")
+        self.write_scope = None
         self.guard_tests = ()
         self.test = test
         self.test_results = []
@@ -78,6 +79,10 @@ class Tools:
                         output = self.execute(name, **args)
                         if before == self.work.edits:
                             raise ValueError("No change. Replace the original text with different text.")
+                        if self.write_scope is not None and any(
+                                p not in self.write_scope and self.work.edits.get(p) != before.get(p)
+                                for p in before.keys() | self.work.edits.keys()):
+                            raise ValueError("Outside this editor's file assignment.")
                         if self.guard_tests:
                             for path in before.keys() | self.work.edits.keys():
                                 if (path in self.work.base or path in before) and protected(path, self.guard_tests):

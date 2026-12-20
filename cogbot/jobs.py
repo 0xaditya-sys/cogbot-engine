@@ -19,7 +19,7 @@ from .syntax import check_syntax
 from .usage import Usage
 from .workspace import Workspace, safe_display
 
-COMMANDS = {"/auto", "/background", "/tasks", "/task", "/collect", "/continue", "/cancel", "/delete-task"}
+COMMANDS = {"/auto", "/parallel", "/background", "/tasks", "/task", "/collect", "/continue", "/cancel", "/delete-task"}
 FINISHED = {"ready", "needs-review", "untested", "cancelled", "paused"}
 
 
@@ -122,6 +122,8 @@ def describe(state, brief=False):
     if brief:
         return line + "  " + " ".join(state["goal"].split())[:64]
     rows = [line, state["goal"], f"Verification rounds  {state.get('checks', 0)}"]
+    if state.get("parallel"):
+        rows.append(f"Parallel groups merged  {state.get('waves', [])}")
     for item in state.get("rounds", []):
         result = "untested" if item["test"] is None else f"test exit {item['test']}"
         rows.append(f"  {item['proposal']}  {result}  {item['issues']} findings  "
@@ -254,7 +256,7 @@ def handle(session, cmd, arg):
             except (ValueError, OSError):
                 print(safe_display(target.stem + "  unreadable"))
         return
-    fresh = cmd in ("/auto", "/background")
+    fresh = cmd in ("/auto", "/parallel", "/background")
     target = path(work, secrets.token_hex(6) if fresh else arg)
     if not fresh:
         state = load(target)
@@ -288,14 +290,19 @@ def handle(session, cmd, arg):
     work = copy(session.work)
     work.edits = {}
     if fresh:
-        state = dict(project=target.parent.name, id=target.stem, version=1, status="queued", goal=arg,
+        concurrent = cmd == "/parallel" or (cmd == "/background" and arg.startswith("--parallel "))
+        if cmd == "/background" and concurrent:
+            arg = arg[len("--parallel "):].strip()
+        state = dict(parallel=concurrent, project=target.parent.name, id=target.stem, version=1, status="queued", goal=arg,
                      requirements=autonomy.requirements(arg), settings=settings(work, opts), snapshot=snapshot(work),
                      plan=[], cursor=0, review=[], test=None, issues=[], edits={})
     if sessions.sensitive([state, opts.test or []], opts):
         raise ValueError("Possible credential in task or command.")
-    if opts.test or PROVIDERS[opts.provider][1]:
+    if opts.test or PROVIDERS[opts.provider][1] or state.get("parallel"):
+        concurrency = ("Up to three concurrent file editors using the portable provider loop. "
+                       if state.get("parallel") else "")
         details = runner.describe(work, opts.test) if opts.test else "No test command configured."
-        runner.authorize(f"{details}\n{opts.provider} / {opts.model} · up to 14 model turns of "
+        runner.authorize(f"{concurrency}{details}\n{opts.provider} / {opts.model} · up to 14 model turns of "
                          f"{min(opts.steps,12)} steps and up to 4 Docker runs. Model usage may cost money. "
                          "Selected source and test feedback go to this model. No automatic apply.", "auto")
     if fresh:

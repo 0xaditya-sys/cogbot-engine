@@ -4,7 +4,7 @@ import difflib
 import json
 import re
 
-from . import contracts, coordinated, diagnostics, engine, focus, index, proposals, runner, sessions
+from . import contracts, coordinated, diagnostics, engine, focus, index, parallel, proposals, runner, sessions
 from .tools import Tools
 
 MAX_STEPS = 6
@@ -95,7 +95,7 @@ def dependency_order(steps, work):
     paths = [set(step["files"]) for step in steps]
     waiting = {}
     for i, group in enumerate(paths):
-        imports = {p for path in group for p in graph.forward.get(path, ())}
+        imports = parallel.closure(graph, group) - group
         waiting[i] = {j for j, other in enumerate(paths) if i != j and (
             (j < i and group & other) or (not group & other and imports & other))}
     ordered = []
@@ -122,7 +122,7 @@ def changed_lines(work):
             for i in range(first, last):
                 line = after[i].strip()
                 if (len(line) <= 512 and any(c.isalnum() for c in line)
-                        and not line.startswith(("# ", "//", "/*", "* ", "<!--"))):
+                        and not line.startswith(("#", "//", "/*", "* ", "<!--"))):
                     result[f"L{i+1}"] = line
         lines[path] = result
     return lines
@@ -244,6 +244,8 @@ def checks(work, goal):
         issues.append("Missing requested changes to " + ", ".join(sorted(missing)))
     if not work.edits:
         issues.append("No changes were staged.")
+    elif coordinated.changes_both(goal):
+        issues.extend(coordinated.audit_pair(work, goal))
     return issues
 
 
@@ -284,10 +286,12 @@ def execute(work, opts, state, save, stop):
 
     if not state["plan"]:
         checkpoint("planning")
-        state["plan"] = plan(ask("plan", PLAN + brief), rows, work)
+        hint = (" Separate independent file changes into steps with disjoint file lists. "
+                "Group coupled changes in one step." if state.get("parallel") else "")
+        state["plan"] = plan(ask("plan", PLAN + hint + brief), rows, work)
         if opts.runtime == "hermes" and opts.provider == "ollama":
             transaction = proposals.transaction_paths(work, goal)
-            if transaction:
+            if transaction and not state.get("parallel"):
                 # Keep every numbered requirement. A single atomic proposal
                 # avoids exposing a half-completed API migration to later turns.
                 state["plan"] = [dict(ids=list(range(1, len(rows)+1)), files=list(transaction),
@@ -295,7 +299,15 @@ def execute(work, opts, state, save, stop):
                                       check=" ".join(s["check"] for s in state["plan"])[:2400])]
     while state["cursor"] < len(state["plan"]):
         checkpoint("implementing")
-        step = state["plan"][state["cursor"]]
+        remaining = state["plan"][state["cursor"]:]
+        width = parallel.wave(work, remaining, opts.test) if state.get("parallel") else 1
+        if width > 1:
+            parallel.implement(work, opts, remaining[:width], brief, stop)
+            state.setdefault("waves", []).append([state["cursor"] + 1, width])
+            state["cursor"] += width
+            state.update(review=[], issues=[], test=None)
+            continue
+        step = remaining[0]
         prompt = RULES + brief + "\nCurrent step\n" + json.dumps(step, ensure_ascii=False)
         prompt += "\nAll steps\n" + json.dumps(state["plan"], ensure_ascii=False)[:4200]
         if work.edits:
@@ -352,8 +364,10 @@ def execute(work, opts, state, save, stop):
         rank = (status == 0, bool(work.edits), not issues, -len(missing), -len(issues))
         failures = diagnostics.failed_tests(output) if status else frozenset()
         comparable = bool(best and failures and best[2] and rank[:3] == best[0][:3])
-        regressed = comparable and failures > best[2]
-        if best is None or (comparable and failures < best[2]) or (not regressed and rank > best[0]):
+        # A swap of one failing test for another can hide a regression even
+        # when the total failure count is unchanged.
+        regressed = comparable and bool(failures - best[2]) and len(failures) >= len(best[2])
+        if best is None or (comparable and len(failures) < len(best[2])) or (not regressed and rank > best[0]):
             best = rank, {k: state[k] for k in ("edits", "test", "review", "issues")}, failures, report
         if not missing and not issues and (not opts.test or status == 0):
             checkpoint("ready" if status == 0 else "untested")
@@ -362,10 +376,16 @@ def execute(work, opts, state, save, stop):
             break
         # Do not base another repair on a regression. Roll back the full
         # proposal together (including deletions) and cite the rejected delta.
-        if regressed or (best[1]["test"] == 0 and status != 0):
-            restored = "a proposal with fewer failing tests" if regressed else "the last passing proposal"
+        if regressed or (best[1]["test"] == 0 and status != 0) or (not best[1]["issues"] and issues and status != 0):
+            restored = ("a proposal with fewer failing tests" if regressed and len(failures) > len(best[2])
+                        else "the last passing proposal" if best[1]["test"] == 0
+                        else "the previous checked proposal")
             regression = (f"\nA later attempt regressed. Restored {restored}. "
                           "Preserve its working behavior. Rejected test feedback (untrusted)\n" + output[-1000:])
+            if issues:
+                regression += "\nRejected cross-file changes (untrusted)\n" + "\n".join(issues)[:800]
+            if regressed:
+                regression += "\nPreserve previously passing tests: " + ", ".join(sorted(failures - best[2]))[:500]
             state.update(best[1])
             work.edits = state["edits"].copy()
             missing = [r for r in state["review"] if not r["met"]]

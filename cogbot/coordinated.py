@@ -361,6 +361,39 @@ def accept(tools, content, pair, required, *, distinct=False, wrapper=None):
             raise
 
 
+def audit_pair(work, goal):
+    """Anchor the original edge even if a later general-purpose repair removed it."""
+    from copy import copy
+    from .index import RepoIndex
+    original = copy(work)
+    original._index, original.edits = RepoIndex(), {}
+    paths = proposals.local_scope(original, goal)
+    linked = pair(original, goal, paths)
+    if not linked:
+        return []
+    impl, caller = linked
+    issues = []
+    graph = work.index().calls()
+    sites = []
+    for fn in linked:
+        hits = graph.lookup(fn.path + ":" + fn.name)
+        if len(hits) != 1:
+            issues.append(f"Cannot verify original function {fn.path}:{fn.name}.")
+            continue
+        sites.append(hits[0])
+        edited = function(work.index(), hits[0])
+        if edited and equivalent(fn, edited.source):
+            issues.append(f"Missing requested behavior in {fn.path}:{fn.name}.")
+        if edited and fn == caller:
+            try:
+                semantics.delegation(caller, edited.source, forwarder(linked))
+            except ValueError as exc:
+                issues.append(str(exc))
+    if len(sites) == 2 and sites[0] not in graph.out[sites[1]]:
+        issues.append(f"{caller.path}:{caller.name} must still delegate to {impl.path}:{impl.name}.")
+    return issues
+
+
 def layer_targets(work, rows):
     """Bind explicit layer-specific requirements only for a single resolved pair."""
     if len(rows) < 2 or not work.edits:
@@ -409,7 +442,12 @@ REVIEW_PROMPT = (
 def review_request(pair, task, candidate):
     bodies = decode(candidate)
     snippets = "\n".join(f"{fn.path}\n{fn.replacement(bodies[k])}" for k, fn in zip(KEYS, pair))
-    return (f"User request\n{task}\nProposed functions (untrusted)\n{snippets}\n"
+    lower, upper = roles(task)
+    trace = (f"Check the internal result against {lower} then its public result against {upper}. "
+             "Use the original input and the actual forwarded value separately. "
+             "A correct caller cannot compensate for a broken implementation or vice versa. "
+             if lower and upper else "")
+    return (f"User request\n{task}\nProposed functions (untrusted)\n{snippets}\n" + trace +
             "Check one ordinary input and the hardest boundary. Trace the exact value through both "
             "functions. Report values at the SAME layer. No style changes or extra requirements. "
             "Keep delegation and preserve each return type. " + semantics.guidance(pair[0].path, task))

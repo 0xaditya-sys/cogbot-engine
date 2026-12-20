@@ -89,6 +89,17 @@ def mismatches(path, source, modules, lost):
                 yield f"{path} calls {name} with incompatible arguments ({exc})"
 
 
+def reexports(path, source):
+    """Follow plain module-level aliases only. Do not infer wildcard or dynamic exports."""
+    for node in parse(source):
+        if isinstance(node, ast.ImportFrom) and node.module:
+            origin = next(imports(path, ast.unparse(node)), None)
+            if origin:
+                for alias in node.names:
+                    if alias.name != "*":
+                        yield alias.asname or alias.name, origin, alias.name
+
+
 def broken(work):
     """Return only new issues, including call sites outside the patch."""
     files = work.files()
@@ -96,23 +107,43 @@ def broken(work):
     graph = index.dependencies()
     changed = {p for p in work.edits if p.endswith(".py")}
     consumers = set(changed)
-    for path in changed:
-        consumers.update(graph.reverse[path])
+    frontier = changed.copy()
+    while frontier:
+        following = set()
+        for path in frontier:
+            for caller in graph.reverse.get(path, ()):
+                if caller in consumers or not caller.endswith(".py"):
+                    continue
+                consumers.add(caller)
+                if any(reexports(caller, files[caller])):
+                    following.add(caller)
+        frontier = following
     paths = changed | {q for p in consumers for q in graph.forward.get(p, ()) if q.endswith(".py")}
 
     lost = {}
 
     def issues(snapshot):
-        modules = {}
+        modules, forwarded = {}, []
         for path in sorted(paths):
             if path in snapshot:
                 name = posixpath.splitext(path)[0].removesuffix("/__init__")
                 symbols = exports(snapshot[path])
+                forwarded.extend((symbols, *link) for link in reexports(path, snapshot[path]))
                 if path in changed and path in work.base and snapshot is files:
                     removed = set(exports(work.base[path])) - set(symbols)
                     lost[name] = lost[name.removeprefix("src/")] = removed
                 modules[name] = symbols
                 modules.setdefault(name.removeprefix("src/"), symbols)
+        # Propagate known signatures through facades. Bound cycles and ambiguous names.
+        for _ in range(min(len(forwarded), 16)):
+            progress = False
+            for symbols, alias, origin, name in forwarded:
+                sig = modules.get(origin, {}).get(name)
+                if sig is not None and symbols.get(alias) is None:
+                    symbols[alias] = sig
+                    progress = True
+            if not progress:
+                break
         return {issue for path in consumers if path in snapshot and path.endswith(".py")
                 for issue in mismatches(path, snapshot[path], modules, lost if snapshot is files else {})}
 

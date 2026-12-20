@@ -82,6 +82,8 @@ def propose(session, report, *, verify=False):
         work = session.work
         request = task(work, report)
         feedback = ""
+        from . import contracts
+        baseline = set(contracts.findings(work))
         attempted = set()
         for turn in range(3 if verify else 1):
             session.loaded = True
@@ -95,7 +97,10 @@ def propose(session, report, *, verify=False):
             attempted.add(key)
             status, output = runner.execute(work, command, approved=True)
             print(f"Docker check {turn+1} · exit {status}")
-            if status == 0:
+            problems = sorted(set(contracts.findings(work)) - baseline)
+            if problems:
+                output = output[-1100:] + "\nCross-file checks\n" + "\n".join(problems)[:1200]
+            if status == 0 and not problems:
                 print("Configured check passed on the proposal." if work.edits else
                       "Check passed on unchanged source. Issue resolution unconfirmed.")
                 return

@@ -1,5 +1,8 @@
 name: Cogbot historical issues
 on:
+  push:
+    branches: [cogbot-v0.13]
+    paths: [".github/workflows/cogbot-issues.yml"]
   workflow_dispatch:
 permissions:
   contents: read

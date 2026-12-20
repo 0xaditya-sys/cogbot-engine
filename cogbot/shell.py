@@ -37,7 +37,8 @@ HELP = """
   /new  /delete-session ID  Start fresh or delete a saved checkpoint
   /issue [--verify] URL     Preview a public issue and propose a local fix
   /auto TASK                Plan, implement, check and repair a proposal
-  /background TASK          Start a detached local task
+  /parallel TASK            Edit independent files concurrently, then verify together
+  /background TASK          Start a detached task (optional --parallel before TASK)
   /tasks  /task ID          List tasks or inspect requirements and evidence
   /cancel ID  /continue ID  Stop or resume from a completed turn
   /collect ID               Bring a proposal into this session for review

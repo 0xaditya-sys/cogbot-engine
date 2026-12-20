@@ -1,7 +1,7 @@
 name: Cogbot release
 on:
   push:
-    branches: [main, cogbot-v0.12]
+    branches: [main, cogbot-v0.13]
     paths:
       - 'cogbot/release/**'
       - 'cogbot/manage.py'

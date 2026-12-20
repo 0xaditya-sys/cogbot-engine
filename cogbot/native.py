@@ -394,6 +394,11 @@ def structured(base, tools, opts, grounded, names, paths, required=(), *, task=N
         prompt = coordinated.PROMPT
         instructions = coordinated.paired_request(pair, task) if distinct else coordinated.describe(pair)
         grounded = instructions + "\n\nUser request\n" + (step or task)
+        if distinct and coordinated.forwarder(pair):
+            call = coordinated.forwarder(pair).call
+            grounded += (f"\nThe public function starts with this exact delegation: {call}. "
+                         "Compute it once. Use its returned value for the public transformation. "
+                         "Do not repeat the lower-layer calculation.")
         if not step:
             hints = semantics.guidance(pair[0].path, task)
             if hints:
@@ -440,6 +445,9 @@ def structured(base, tools, opts, grounded, names, paths, required=(), *, task=N
                         feedback = ("\nThe first proposal failed validation: " + str(exc)[:300] +
                                     "\nThe original call is now supplied. Return the complete implementation "
                                     "body plus a caller expression that uses result.")
+                        if partial:
+                            feedback += ("\nPartial proposal for context only (untrusted). "
+                                         "Preserve its correct layer and fix the other.\n" + partial[:1400])
                         continue
                 feedback = (
                     "\nRejected proposal (untrusted data): " + content[:1200] +

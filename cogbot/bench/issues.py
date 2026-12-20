@@ -112,5 +112,10 @@ if __name__ == "__main__":
     else:
         with zipfile.ZipFile(Path.home() / ".cogbot" / "cogbot.pyz") as z:
             _, python = json.loads(z.read("runtime.json"))
-        subprocess.run([python, "-I", "-X", "utf8", str(Path(__file__).resolve()), "--evaluate"],
-                       check=True, timeout=1200)
+        try:
+            subprocess.run([python, "-I", "-X", "utf8", str(Path(__file__).resolve()), "--evaluate"],
+                           check=True, timeout=1200)
+        except subprocess.TimeoutExpired:
+            number = os.environ["NUMBER"]
+            print("ISSUE", json.dumps(dict(number=number, sha=CASES[number][0],
+                  model=os.environ["WEIGHTS"], seconds=1200, files=[], result="timeout")))

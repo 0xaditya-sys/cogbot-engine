@@ -154,14 +154,14 @@ def repair(session, arg, *, task=None):
         failures = diagnostics.failed_tests(output) if status else frozenset()
         regression = ""
         if failures and not findings:
-            if best and failures > best[0]:
+            if best and failures - best[0] and len(failures) >= len(best[0]):
                 regression = ("A later edit introduced additional failures. Restored the earlier proposal. "
                               "Avoid reintroducing: " + ", ".join(sorted(failures - best[0]))[:400])
                 _, saved, output = best
                 work.edits = saved.copy()
                 session.checkpoint()
                 print(safe_display(regression))
-            elif best is None or failures < best[0]:
+            elif best is None or len(failures) < len(best[0]):
                 best = failures, work.edits.copy(), output
         if step == count or output == "[sensitive output withheld]":
             print("Stopped without a passing test. Review /diff.")
