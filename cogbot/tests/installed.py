@@ -198,6 +198,15 @@ with tempfile.TemporaryDirectory() as temp, ThreadingHTTPServer(("127.0.0.1", 0)
     else:
         with zipfile.ZipFile(Path.home() / ".cogbot" / "cogbot.pyz") as bundle:
             root, python = json.loads(bundle.read("runtime.json"))
+    # This test needs both the Hermes dependencies and the test checkout.
+    # Use a separate process to keep registry changes out of the CLI session.
+    registry_check = """import sys, unittest
+sys.path[:0] = sys.argv[1:3]
+unittest.main(module=None, argv=['registry', 'test_cogbot.Fixture.test_hermes_tool_dispatch'], verbosity=2)
+"""
+    subprocess.run([python, "-I", "-c", registry_check, root, str(Path(__file__).resolve().parent)],
+                   env=dict(os.environ, COGBOT_TEST_HERMES="1", HERMES_HOME=str(project.parent / "registry")),
+                   cwd=project, check=True, timeout=90)
     seen.clear()
     subprocess.run([python, "-I", str(Path(__file__).resolve().with_name("parsers.py")), root],
                    cwd=project, check=True, timeout=90)
