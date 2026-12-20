@@ -10,6 +10,7 @@ jobs:
   solve:
     if: github.repository == '0xaditya-sys/cogbot-engine'
     runs-on: ubuntu-latest
+    # Recheck the full comparison suite after the Go statement-list fix.
     timeout-minutes: 40
     strategy:
       fail-fast: false

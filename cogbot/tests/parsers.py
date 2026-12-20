@@ -162,5 +162,7 @@ for ext, header, assign, unused, used in (
     for value, expected in ((used, True), (unused, False)):
         source = header + " {\n" + assign + "\n" + value + "\n}"
         target = assign.split()[-1].split("(")[0]
-        assert semantics.native_flow("api." + ext, source, target) is expected, source
+        path = "api." + ext
+        flow = semantics.native_flow(path, source, target)
+        assert flow is expected, (source, flow, str(semantics.tree(path, source + "\n")))
 print("Verified typed calls, migrations, optional and spread arguments, and wrapper result use.")

@@ -110,7 +110,7 @@ def reads_result(expression, live, target):
 
 
 def native_flow(path, source, target):
-    root = tree(path, source)
+    root = tree(path, source + "\n" if path.endswith(".go") else source)
     if root is None:
         return None
     fn = next((n for n in walk(root) if n.type in ("function_declaration", "function_item")), None)
@@ -118,7 +118,12 @@ def native_flow(path, source, target):
     if not body:
         return None
     live = set()
-    statements = [n for n in body.named_children if "comment" not in n.type]
+    # Go wraps the block's statements in a statement_list. Do not descend
+    # into nested control flow where a binding may have a different scope.
+    statements = []
+    for child in body.named_children:
+        group = child.named_children if child.type == "statement_list" else [child]
+        statements.extend(n for n in group if "comment" not in n.type)
     for i, node in enumerate(statements):
         if node.type == "return_statement" or (path.endswith(".rs") and i == len(statements)-1):
             return reads_result(node, live, target.encode())
