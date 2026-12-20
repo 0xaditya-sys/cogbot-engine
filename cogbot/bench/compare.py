@@ -8,6 +8,7 @@ import sys
 import zipfile
 import json
 import stat
+from metrics import tokens, measured
 from extension import CASES, NEW
 from tickets import project as render, grader
 
@@ -18,6 +19,7 @@ def project(case, fixed=False):
 
 def external(agent, repo, prompt, limit):
     cli = {
+        "opencode": ["opencode", "run", "--model", "bench/cogbench", "--format", "json", prompt],
         "codex": ["codex", "exec", "-m", "cogbench", "-c", 'model_provider="bench"',
                   "-c", 'model_providers.bench={name="Ollama",base_url="http://127.0.0.1:11434/v1",wire_api="responses"}',
                   "--skip-git-repo-check", "--sandbox", "danger-full-access", "--json", prompt],
@@ -34,12 +36,18 @@ def external(agent, repo, prompt, limit):
            "start", *cli[agent]]
     if agent == "codex":
         cmd[2:2] = ["--tmpfs", "/profile:exec,mode=1777,size=128m", "-e", "CODEX_HOME=/profile/codex"]
-    try:
-        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=limit)
-        return proc.returncode, proc.stdout
-    except subprocess.TimeoutExpired as e:
-        subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=15)
-        return "timeout", e.stdout or b""
+    if agent == "opencode":
+        config = dict(autoupdate=False, share="disabled", enabled_providers=["bench"],
+                      model="bench/cogbench", small_model="bench/cogbench",
+                      provider={"bench": dict(npm="@ai-sdk/openai-compatible", name="Ollama",
+                                              options={"baseURL": "http://127.0.0.1:11434/v1", "apiKey": "ollama"},
+                                              models={"cogbench": {"name": "cogbench",
+                                                     "limit": {"context": 65536, "output": 1536}}})},
+                      permission={"edit": "allow", "bash": "deny", "external_directory": "deny"})
+        cmd[2:2] = ["-e", "OPENCODE_CONFIG_CONTENT=" + json.dumps(config),
+                    "-e", "OPENCODE_DISABLE_AUTOUPDATE=1", "-e", "OPENCODE_DISABLE_MODELS_FETCH=1",
+                    "-e", "OPENCODE_DISABLE_DEFAULT_PLUGINS=1", "-e", "OPENCODE_DISABLE_LSP_DOWNLOAD=1"]
+    return measured(cmd, limit, name)
 
 
 ENVIRONMENTS = {
@@ -84,13 +92,8 @@ def validate(case):
 def local(repo, prompt):
     with zipfile.ZipFile(Path.home() / ".cogbot" / "cogbot.pyz") as z:
         _, python = json.loads(z.read("runtime.json"))
-    try:
-        proc = subprocess.run([python, "-I", str(Path(__file__).resolve().with_name("run.py")), "_cog", prompt],
-                              cwd=repo, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT, timeout=LIMIT)
-        return proc.returncode, proc.stdout
-    except subprocess.TimeoutExpired as e:
-        return "timeout", e.stdout or b""
+    return measured([python, "-I", str(Path(__file__).resolve().with_name("run.py")), "_cog", prompt],
+                    LIMIT, cwd=repo, stdin=subprocess.DEVNULL)
 
 
 def score(case, root, original, status):
@@ -129,13 +132,15 @@ def evaluate(index, agent):
         for path, body in original.items():
             (root / path).write_text(body)
         start = time.monotonic()
-        status, trace = local(root, case.prompt) if agent == "cogbot" else external(agent, root, case.prompt, LIMIT)
+        status, trace, peak = local(root, case.prompt) if agent == "cogbot" else external(agent, root, case.prompt, LIMIT)
         elapsed = round(time.monotonic()-start, 1)
-        print("TRACE", repr(trace[:300]), repr(trace[-450:]), flush=True)
+        inp, out = tokens(agent, trace)
+        if status and status != "timeout":
+            print("CLIENT ERROR", repr(trace[-500:]), flush=True)
         changed, outcome = score(case, root, original, status)
         print("SCORE", json.dumps(dict(id=index, task=case.name, language=case.language,
               agent=agent, model=os.environ["WEIGHTS"], seconds=elapsed, exit=status,
-              changed=changed, result=outcome)), flush=True)
+              changed=changed, result=outcome, input_tokens=inp, output_tokens=out, peak_rss_kib=peak)), flush=True)
 
 
 if __name__ == "__main__":

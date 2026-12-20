@@ -99,6 +99,10 @@ def cogbot(task):
     if cli.work.edits:
         cli.work.apply()
     print(opts.usage.report())
+    rows = list(opts.usage.rows.values())
+    if rows and not any(row[5] for row in rows):
+        print(json.dumps(dict(type="usage", usage=dict(input_tokens=sum(row[1] for row in rows),
+                                                      output_tokens=sum(row[2] for row in rows)))))
 
 
 def grade(repo, tests, deps):

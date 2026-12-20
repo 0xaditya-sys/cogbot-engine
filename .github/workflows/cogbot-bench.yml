@@ -1,7 +1,7 @@
 name: Cogbot benchmark
 on:
   push:
-    branches: [cogbot-v0.12]
+    branches: [cogbot-v0.13]
     paths: [".github/workflows/cogbot-bench.yml"]
   workflow_dispatch:
 permissions:
@@ -10,13 +10,12 @@ jobs:
   solve:
     if: github.repository == '0xaditya-sys/cogbot-engine'
     runs-on: ubuntu-latest
-    # Recheck the full comparison suite after the Go statement-list fix.
-    timeout-minutes: 40
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
-        first: [0, 5, 10, 15, 20, 25, 30, 35, 40, 45]
-        client: [cogbot]
+        first: [0, 10, 20, 30, 40, 50, 60, 70, 80, 90]
+        client: [opencode, codex, claude]
         weights: ['qwen3.5:9b', 'gemma4:e4b']
     env:
       WEIGHTS: ${{ matrix.weights }}
@@ -51,10 +50,17 @@ jobs:
           esac
           test "$(docker exec model ollama list | awk -v name="$WEIGHTS" '$1 == name {print $2}')" = "$expected"
           if [[ $CLIENT != cogbot ]]; then docker network disconnect bridge model; fi
-      - name: Evaluate five independent projects
+      - name: Evaluate ten independent projects
         run: |
-          python -u cogbot/bench/compare.py ${{ matrix.first }} 5 | tee results.log
-          test "$(grep -c '^SCORE ' results.log)" = 5
+          python -u cogbot/bench/compare.py ${{ matrix.first }} 10 | tee results.log
+          test "$(grep -c '^SCORE ' results.log)" = 10
           grep '^SCORE ' results.log >> "$GITHUB_STEP_SUMMARY"
+          grep '^SCORE ' results.log | cut -c7- > trials.jsonl
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: trials-${{ matrix.client }}-${{ strategy.job-index }}
+          path: trials.jsonl
+          if-no-files-found: error
+          retention-days: 14
       - if: always()
         run: docker logs model 2>&1 | grep -E "POST|error" | tail -60 || true
