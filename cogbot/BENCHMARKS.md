@@ -1,3 +1,72 @@
+# Cogbot 0.12 CLI evaluation
+
+December 20, 2026 · [All 300 trials](bench/results-v0.12.jsonl) · [50 tasks](bench/tickets.py) · [Grader](bench/compare.py) · [Reproduce the comparison](bench/comparison.py)
+
+Cogbot passed **73/100** attempts, up from 60/100 in 0.11. It passed **27/40** tasks requiring changes to both an implementation and its public caller. The extra review costs time. Median wall time per attempt rose from 33.1 to 63.25 seconds, including timeouts.
+
+## What the comparison measures
+
+[Cogbot](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50578306676), [Claude Code and Codex](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50576778294) received the same 50 requests once each with Qwen 3.5 9B and Gemma 4 E4B. There were 100 attempts per client across Python, JavaScript, TypeScript, Go and Rust. The prompts asked for in-place edits and prohibited running tests. The benchmark covers ordinary editing under a five-minute CPU deadline. Separate autonomous checks below cover planning, review and Docker feedback.
+
+| Client | Passed | Two files | Timeouts | Median seconds |
+| --- | ---: | ---: | ---: | ---: |
+| Cogbot 0.12 | 73/100 | 27/40 | 2 | 63.25 |
+| Claude Code 2.1.353 | 29/100 | 4/40 | 66 | 300.2 |
+| Codex CLI 0.179.0 | 4/100 | 0/40 | 94 | 300.2 |
+
+Timeouts dominate the ranking. In the 34 pairings where both Cogbot and Claude Code finished, Claude Code passed 29 and Cogbot passed 25. In the six where Cogbot and Codex finished, Cogbot passed six and Codex passed four. These subsets favor tasks each client could finish quickly. Neither subset estimates accuracy with unlimited time. At timeout, Claude Code had edited files in 19 cases and Codex in six. Partial work received no credit.
+
+These are familiar, small regression tasks used during development. Client prompts, tool access and model protocols differ. We cannot infer the ranking on unfamiliar production repositories, with native hosted models, on GPUs or with longer deadlines.
+
+## Results by model and language
+
+Each row covers 50 trials. Each language contributes ten. The two-file column is a subset of 20.
+
+| Model | Client | Pass | Timeout | Unchanged | Failed checks | Other | Median seconds |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| qwen3.5:9b | cogbot | 39 | 2 | 4 | 5 | 0 | 96.1 |
+| qwen3.5:9b | codex | 4 | 46 | 0 | 0 | 0 | 300.2 |
+| qwen3.5:9b | claude | 7 | 42 | 0 | 1 | 0 | 300.2 |
+| gemma4:e4b | cogbot | 34 | 0 | 3 | 13 | 0 | 42.0 |
+| gemma4:e4b | codex | 0 | 48 | 2 | 0 | 0 | 300.2 |
+| gemma4:e4b | claude | 22 | 24 | 4 | 0 | 0 | 272.3 |
+
+| Model | Client | Python | JavaScript | TypeScript | Go | Rust | Two files |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| qwen3.5:9b | cogbot | 5 | 7 | 9 | 10 | 8 | 16 |
+| qwen3.5:9b | codex | 0 | 0 | 0 | 0 | 4 | 0 |
+| qwen3.5:9b | claude | 4 | 1 | 0 | 1 | 1 | 2 |
+| gemma4:e4b | cogbot | 8 | 7 | 4 | 7 | 8 | 11 |
+| gemma4:e4b | codex | 0 | 0 | 0 | 0 | 0 | 0 |
+| gemma4:e4b | claude | 5 | 3 | 3 | 5 | 6 | 2 |
+
+## Which changes held up
+
+| Attempt type | 0.11 | 0.12 | Newly passing | Regressions |
+| --- | ---: | ---: | ---: | ---: |
+| Implementation only | 40/60 | 46/60 | 11 | 5 |
+| Implementation and caller | 20/40 | 27/40 | 9 | 2 |
+| Overall | 60/100 | 73/100 | 20 | 7 |
+
+The [0.11 baseline](bench/results-v0.11-cogbot.jsonl) comes from [the last 0.11 workflow](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50543891852). We matched by task and model. TypeScript improved from 8/20 to 13/20. Seven formerly passing attempts regressed. Qwen missed `initials`, `week_start`, `basename` and `triangle`. Gemma missed `FloorTen`, `route` and `header`. Both 0.12 timeouts were on Qwen, for `suffix` and `triangle`.
+
+Of 40 two-file attempts, Cogbot changed both files 38 times. Eleven of those changes failed grading. The other two attempts left the project unchanged. Across all attempts, 18 failed checks and seven produced no change. An edit to both files is insufficient evidence that either layer behaves correctly.
+
+The [first candidate](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50577277485) passed 70/100 and 24/40 two-file trials. The installed grammar test caught a missing Go statement-list traversal in the new result-use check. We fixed the parser and repeated all 100 Cogbot attempts on [b482662](https://github.com/0xaditya-sys/cogbot-engine/commit/b482662d71e502b9019c1f87e1259654e380b256). The table uses the entire later run. [First candidate data](bench/results-v0.12-first.jsonl) remain separate. The two external clients used the same unchanged task definitions, pinned clients and grading code on [4a6d0f8](https://github.com/0xaditya-sys/cogbot-engine/commit/4a6d0f879250b202ca53d0137f00c18858374873). Run-to-run variation prevents attributing the score difference to an individual change.
+
+## Autonomous checks and repair
+
+The [separate autonomous run](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50577277483) used the first candidate before the Go fix. Both models reached `ready` on both Python scenarios. The two-file pricing task passed the Docker retest. The three-file inventory task also passed held-out checks across 375 input combinations and substitution checks for delegation. Each of the four proposals passed in its first verification round, so these examples alone do not measure repair success.
+
+The [CLI integration run](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50579864880) used a scripted model with actual Docker tests. The first edit fixed one failure, the second reintroduced it, and Cogbot restored the earlier proposal before correcting the caller. The fourth test run passed. The working files stayed unchanged. The [packaging workflow](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50578306717) verified installation on Windows, macOS and Linux.
+
+## Reproduction
+
+- The [fixture check](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50577277443) rejected all 50 broken baselines and accepted the reference fixes. Separate network-disabled graders checked the final source. Time includes client startup and local model loading, excluding grading.
+- GitHub-hosted Ubuntu CPU runners used Ollama, one instance per five tasks. The workflow checked model IDs `56671c2ab938` and `dc35e8d9c606`. Defaults were temperature 0, seed 47, 65,536 context tokens and 1,536 output tokens per response. Clients can override defaults.
+- Cogbot used full Hermes, file-only access and a seven-step budget. Structured pairs can use up to two requests for initial generation and either repair or review. A counterexample is a model prediction. The independent grader alone determines success. Claude Code used the Messages endpoint with Read, Edit, Write, Grep and Glob. Codex used the Responses endpoint with a shell inside a disposable container. See the [client image](bench/agents.Dockerfile) and [workflow](../.github/workflows/cogbot-bench.yml).
+- From the repository root run `python cogbot/bench/comparison.py`. It checks completeness and job grouping, prints the scores and compares the two versions. Each record identifies the source Actions run and job.
+
 # Cogbot 0.10 coding evaluation
 
 December 20, 2026 · [Per-attempt records](bench/results-v0.10.jsonl) · [Issue grader](bench/issues.py) · [Workflow](../.github/workflows/cogbot-issues.yml)

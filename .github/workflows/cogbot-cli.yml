@@ -29,6 +29,8 @@ jobs:
         run: python -m unittest discover -s cogbot/tests -v
       - name: Validate all three clients and both models in the recorded evaluation
         run: python cogbot/bench/report.py cogbot/bench/results-v0.9.jsonl
+      - name: Check the v0.12 comparison and matched v0.11 baseline
+        run: python cogbot/bench/comparison.py
       - name: Verify call-chain retrieval and invalidation across 5000 files
         run: python -I cogbot/bench/retrieval.py
       - name: Check warm retrieval across 20000 indexed files
