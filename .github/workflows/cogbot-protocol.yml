@@ -1,8 +1,5 @@
 name: OpenCode protocol check
 on:
-  push:
-    branches: [cogbot-v0.13-validation]
-    paths: [".github/workflows/cogbot-protocol.yml"]
   workflow_dispatch:
 permissions:
   contents: read

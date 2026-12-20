@@ -23,6 +23,20 @@ python cogbot/bench/v013.py results-v0.13.jsonl
 
 Separate checks exercise the [two- and three-file scenarios](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50614025413), [historical Humanize issues](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50614025442) and [upstream Click and Packaging changes](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50614149157). The latter two are maintenance requests against pinned upstream code. Each uses a narrow reproducer and a separate Docker check containing more cases. The historical issues use the issue repair command. Click and Packaging exercise the autonomous planner, verifier and reviewer. Check the held-out results separately from the model's own review. The comparison table excludes these exercises.
 
+| Autonomous exercise | Qwen 3.5 9B | Gemma 4 E4B |
+|---|---|---|
+| Two-file pricing | Passed | Passed |
+| Three-file inventory with hidden checks | Passed | Passed after a repair |
+| Humanize #57 | Passed | Unchanged |
+| Humanize #62 | Passed | Unchanged |
+| Humanize #171 | Unchanged | Failed |
+| Click boolean conversion, revised planner | Passed | Failed |
+| Packaging helper and re-export, revised planner | Passed | Passed after a repair |
+
+[Attempt records and diagnostic event types](bench/autonomy-v0.13.jsonl) include the first upstream run. Three attempts ended with incomplete model responses and one reached the time limit. For larger projects with explicitly named files, Cogbot now supplies a bounded excerpt for each requested file and asks for structured plans and edits. The [full four-trial rerun](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50617508845) passed three. The tasks informed that revision, so they are development checks. The change only affects autonomous tasks. Ordinary CLI scores come from the original candidate.
+
+Two [extra OpenCode diagnostics](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50617509040) per model used the same client and budget on Go task IDs 30 and 34. Gemma emitted text with no tool events or changed files. Qwen reached the time limit. These four traces do not establish why the client stopped on other tasks.
+
 ---
 
 # Cogbot 0.12 CLI evaluation
