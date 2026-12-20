@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from urllib.request import Request, urlopen
 
 
@@ -91,7 +92,7 @@ def main():
         subprocess.run(["git","init","-b","main"], cwd=repo, check=True)
         subprocess.run(["git","add","."], cwd=repo, check=True)
         app = [sys.argv[1]] if len(sys.argv)>1 else [sys.executable, "-I", "cogbot/start.py"]
-        cmd = [*app,"web","--lite","--no-open","--repo",str(repo),"--sandbox","host",
+        cmd = [*app,"web","--lite","--no-open","--repo",str(repo),"--sandbox","docker" if len(sys.argv)>1 else "host",
                "--provider","local","--model","loopback","--port",str(server.server_port)]
         with subprocess.Popen(cmd, env=dict(os.environ, HOME=home, USERPROFILE=home, PYTHONUTF8="1"),
                               stdout=subprocess.PIPE, text=True, errors="replace") as child:
@@ -106,6 +107,21 @@ def main():
                 assert json.load(urlopen(req,timeout=10))["project"] == repo.name
                 if len(sys.argv)==1:
                     exercise(link, repo)
+                else:
+                    def post(**data):
+                        req.data = json.dumps(data).encode()
+                        return json.load(urlopen(req,timeout=15))
+
+                    chat = post(action="ask",text="Describe the project",mode="plan",rev=0)
+                    assert chat["state"]["messages"][-1]["content"] == "A tiny test project."
+                    post(action="start",text="Update one.txt",rev=1)
+                    for _ in range(80):
+                        task = post(action="live")["tasks"][0]
+                        if task["finished"]:
+                            break
+                        time.sleep(.25)
+                    # The stub never submits edits. The worker must surface the failed review.
+                    assert task["status"] == "needs-review", task["status"]
             finally:
                 child.terminate()
                 server.shutdown()

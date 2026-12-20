@@ -82,6 +82,8 @@ async function run(action,data={}) {
   }
 }
 let polling=false;
+const commandHistory=[];
+let historyIndex=0;
 function pollSoon() {
   clearTimeout(pollTimer);
   pollTimer=setTimeout(poll,80);
@@ -163,7 +165,7 @@ function messages() {
     return '<div class="message '+(user?"user":"assistant")+'">'+(user?"":author)+content+"</div>";
   }).join("")+(pending?'<div class="message user">'+esc(pending)+'</div>'+author+
     '<div class="message wait" id="stream">Working…</div>':"")+
-    (state.edits.length?button("reviewDiff",icon("diff")+"Review changes · "+state.edits.length+" files"):"");
+    (state.edits.length?button("reviewDiff",icon("diff")+"Review changes · "+state.edits.length+(state.edits.length===1?" file":" files")):"");
   $("messages").scrollTop=$("messages").scrollHeight;
 }
 function modal(title,content,buttons) {
@@ -217,11 +219,14 @@ async function send() {
   const input=$("prompt").value.trim();
   if (!input) return $("prompt").focus();
   if (!state.model) return settings();
+  if (["auto","parallel"].includes(mode) && (state.sandbox!=="docker"||state.private))
+    return toast("Background tasks need Docker mode and local session storage.");
   const text=input+(selected.length?"\nReferenced files\n"+selected.join("\n"):"");
   const background=["auto","parallel"].includes(mode);
   pending=text;
   messages();
   $("prompt").readOnly=true;
+  if ($("editor")) $("editor").readOnly=true;
   try {
     await run(background?"start":"ask",{mode,text,parallel:mode==="parallel"});
     $("prompt").value="";
@@ -229,12 +234,16 @@ async function send() {
     attachments();
     if (background) openTab("agents");
     else if (state.edits.length) openTab("changes");
-  } finally { $("prompt").readOnly=false; }
+  } finally {
+    $("prompt").readOnly=false;
+    if ($("editor")) $("editor").readOnly=false;
+  }
 }
 function openTab(name) {
   if (dirty && name!==tab) return toast("Stage or revert your editor changes first.");
   if (mobile.matches) document.body.classList.add("collapsed");
   if (tab===name && name==="files") return;
+  if (busy && name==="files") return toast("Wait for the current action to finish.");
   tab=name;
   $("pane").hidden=!tab;
   document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("active",b.dataset.tab===tab));
@@ -278,7 +287,7 @@ async function read(path,create=false) {
   if (dirty) return toast("Stage or revert your current edits.");
   const ticket=++requestNumber;
   const {text,original:digest}=create?{text:"",original:null}:await api("read",{path});
-  if (ticket!==requestNumber||tab!=="files") return;
+  if (ticket!==requestNumber||tab!=="files"||dirty) return;
   originalDigest=digest;
   current=path;
   tree();
@@ -306,7 +315,7 @@ async function read(path,create=false) {
   if (create) el.focus();
 }
 async function stage() {
-  if (!dirty) return;
+  if (!dirty || busy) return;
   const el=$("editor");
   el.readOnly=true;
   try {
@@ -334,7 +343,7 @@ function changes() {
     }
     html+="</pre></details>";
   }
-  $("content").innerHTML='<div class="row wrap"><b>'+state.edits.length+' files</b><span class="pass">+'+add+
+  $("content").innerHTML='<div class="row wrap"><b>'+state.edits.length+(state.edits.length===1?" file":" files")+'</b><span class="pass">+'+add+
     '</span><span class="danger">−'+del+'</span><span class="grow"></span>'+button("discard","Discard","danger")+
     button("apply","Apply all","primary")+'</div>'+html;
 }
@@ -370,7 +379,8 @@ async function github() {
   try {
     const info=await run("git");
     if (!$("git")) return;
-    $("git").innerHTML='<div class="box"><h3>Working tree</h3><pre>'+esc(info.status)+'</pre></div>'+
+    const compare=state.remote && state.branch ? '<a href="'+esc(state.remote)+'/compare/'+encodeURIComponent(state.branch)+'?expand=1" target="_blank" rel="noopener noreferrer">Compare on GitHub ↗</a>' : "";
+    $("git").innerHTML=compare+'<div class="box"><h3>Working tree</h3><pre>'+esc(info.status)+'</pre></div>'+
       '<label for="branches">Local branches</label><div class="row"><select id="branches">'+
       info.branches.map(b=>'<option '+(state.branch===b?"selected":"")+'>'+esc(b)+'</option>').join("")+'</select>'+
       button("switch","Switch")+'</div><div class="row box"><input id="branchName" aria-label="New branch name" placeholder="New branch">'+button("branch","Create")+
@@ -391,6 +401,9 @@ async function command() {
   log.textContent+="❯ "+text+"\n";
   try {
     const result=await run("terminal",{text});
+    commandHistory.push(text);
+    if (commandHistory.length>100) commandHistory.shift();
+    historyIndex=commandHistory.length;
     log.textContent+=result.output+"\n[exit "+result.code+"]\n";
   } catch(e) { log.textContent+=e.message+"\n"; }
   log.textContent=log.textContent.slice(-80000);
@@ -402,6 +415,8 @@ async function action(name,id) {
   if (name==="allow"||name==="deny") return answer(name==="allow");
   if (name==="close") return $("dialog").close();
   if (!state) return;
+  if (busy && ["read","create","stage","revert","apply","discard","choose"].includes(name))
+    return toast("Wait for the current action to finish.");
   switch(name) {
     case "chat": return openTab("");
     case "files": case "github": return openTab(name);
@@ -455,7 +470,7 @@ async function action(name,id) {
       $("term").hidden=!$("term").hidden;
       if (!$("term").hidden) $("command").focus();
       return;
-    case "clear": $("log").textContent=""; return;
+    case "clear": $("log").textContent=""; commandHistory.length=historyIndex=0; return;
     case "read": return read(id);
     case "create":
       if (dirty) return toast("Stage or revert your current edits.");
@@ -489,6 +504,7 @@ async function action(name,id) {
       return;
     case "issue": return issue();
     case "import": {
+      if (!state.model) return settings();
       const text=$("issue").value;
       $("dialog").close();
       await run("issue",{text});
@@ -515,6 +531,11 @@ document.addEventListener("keydown",e=>{
   if (e.ctrlKey||e.metaKey) {
     const act={k:"new",s:"stage",Backquote:"terminal"}[e.code==="Backquote"?e.code:e.key.toLowerCase()];
     if (act) {e.preventDefault();action(act).catch(error);return;}
+  }
+  if (e.target===$("command") && ["ArrowUp","ArrowDown"].includes(e.key)) {
+    e.preventDefault();
+    historyIndex=Math.max(0,Math.min(commandHistory.length,historyIndex+(e.key==="ArrowUp"?-1:1)));
+    $("command").value=commandHistory[historyIndex]||"";
   }
   if (e.key==="Enter"&&!e.shiftKey) {
     if (e.target===$("prompt")) {e.preventDefault();action("send").catch(error);}

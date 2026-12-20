@@ -31,7 +31,7 @@ aside .brand button,header button,#term button,.panehead button{width:auto;paddi
 aside svg{color:#bdbdc1}
 .new{background:#29292b;color:#fafafa;border:1px solid #353537;margin:8px 0 14px;border-radius:10px;min-height:40px}
 .new:hover{background:#323234}
-kbd{font:11px inherit;font-family:inherit;font-size:11px;border:1px solid #414143;padding:0 5px;border-radius:4px}
+kbd{font-family:inherit;font-size:11px;border:1px solid #414143;padding:0 5px;border-radius:4px}
 nav span:not(:empty){background:#39393c;min-width:21px;color:white;font-size:12px;border-radius:6px;text-align:center}
 .section{margin:28px 11px 8px;font-weight:550}
 #recent{overflow:auto;flex:1}
@@ -82,7 +82,7 @@ header [data-act=toggle],.collapsed aside,#shade{display:none}
 #menu button{width:100%;text-align:left;color:#eee}
 #menu button:hover{background:#353538}
 #menu small{display:block}
-#messages{overflow:auto;padding-top:26px;padding-bottom:24px}
+#messages{flex:1;min-height:0;overflow:auto;padding-top:26px;padding-bottom:24px}
 .message{font-size:15px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere;margin-bottom:26px}
 .user{background:#242426;margin-left:auto;width:fit-content;max-width:89%;padding:10px 17px;border-radius:20px}
 .message pre,.box{padding:15px;border:1px solid var(--line);background:var(--side);border-radius:12px;margin:12px 0}
@@ -137,8 +137,19 @@ dialog input,dialog select{background:#141416}
 #approval pre{margin-top:14px;max-height:50vh;overflow:auto;background:#111;padding:14px;border-radius:9px}
 #error{color:#ffafa4;margin-top:10px;font-size:13px;overflow-wrap:anywhere}
 #toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);border:1px solid #424246;background:#29292c;color:#eee;box-shadow:0 10px 30px #0005;border-radius:12px;padding:12px 20px;max-width:92%;overflow-wrap:anywhere;z-index:6}
-@media(max-width:1150px){#pane:not([hidden]) ~ *{display:none}#desk:has(#pane:not([hidden])) #chat{display:none}.panehead button:first-child{display:flex}.panehead button:last-child{display:none}}
+@media(max-width:1150px){#desk:has(#pane:not([hidden])) #chat{display:none}.panehead button:first-child{display:flex}.panehead button:last-child{display:none}}
 @media(min-width:1151px){#desk:has(#pane:not([hidden])) h1{font-size:32px}#desk:has(#pane:not([hidden])) #quick{gap:5px}#desk:has(#pane:not([hidden])) #quick button{padding:5px 8px;font-size:12px}}
 @media(max-width:800px){aside{position:fixed;inset:0 auto 0 0;z-index:5}#shade{display:block;background:#0008;position:fixed;inset:0;z-index:4}.collapsed #shade{display:none}header{padding:0 10px}#center,#messages{padding-inline:15px}#quick{gap:5px}#quick button{font-size:12px;padding:6px 10px}#prompt{font-size:16px}#hero{margin-bottom:24px}#branch{max-width:27%}#model{max-width:36%}#scope{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
 @media(max-height:600px){.empty #center{padding-bottom:10px}#hero,#quick{display:none}#prompt{min-height:35px}.empty:has(#menu:not([hidden])){justify-content:end}.section{margin-top:8px}aside{overflow:auto}#recent{flex-shrink:0}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+#term .row button{flex:none}
+#chat:not(.empty) #center{background:var(--bg)}
+#notice:empty{display:none}
+#content .box .actions{flex-wrap:wrap}
+#model span{max-width:280px}
+#content input{font-size:14px}
+#editor:focus{background:#121213}
+#editor[readonly]{opacity:.65}
+#chat:not(.empty) #composer{box-shadow:0 0 28px #101011}
+@media(max-width:520px){#prompt{min-height:62px}.bar button{padding-inline:6px}#quick button{font-size:12px;padding:6px 9px}#center{padding-bottom:14px}.empty #center{padding-bottom:10vh}#model{max-width:33%}}

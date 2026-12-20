@@ -11,6 +11,12 @@ from cogbot.__main__ import entry, main
 def launch():
     import tkinter as tk
     from tkinter import filedialog, messagebox
+    if sys.platform == "win32" and getattr(sys, "frozen", False):
+        import ctypes
+        # Hide only our own console when launched from Explorer.
+        processes = (ctypes.c_ulong * 2)()
+        if ctypes.windll.kernel32.GetConsoleProcessList(processes, 2) == 1:
+            ctypes.windll.user32.ShowWindow(ctypes.windll.kernel32.GetConsoleWindow(), 0)
     root = tk.Tk()
     root.withdraw()
     project = filedialog.askdirectory(title="Open a project in Cogbot", mustexist=True)

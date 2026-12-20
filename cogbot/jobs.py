@@ -250,7 +250,7 @@ def collect(session, state):
     print("Pending human review. Use /impact, /apply or /discard.")
 
 
-def handle(session, cmd, arg):
+def handle(session, cmd, arg, *, detached=False):
     opts, work = session.opts, session.work
     if getattr(opts, "no_save", False):
         raise ValueError("Durable tasks are disabled by --no-save.")
@@ -316,8 +316,23 @@ def handle(session, cmd, arg):
     if fresh:
         save(target, state, opts)
     print(f"Task {target.stem} · /task {target.stem} for details", flush=True)
-    if cmd == "/background":
-        launch(work, opts, target)
+    if cmd == "/background" or (cmd == "/continue" and detached):
+        if not fresh:
+            with exclusive(target):
+                if state != load(target) or state["status"] not in FINISHED:
+                    raise ValueError("Task changed or is already running.")
+                restore(work, opts, state)
+                target.with_suffix(".cancel").unlink(missing_ok=True)
+                state["status"] = "queued"
+                save(target, state, opts)
+        try:
+            launch(work, opts, target)
+        except OSError:
+            with exclusive(target):
+                if state == load(target):
+                    state.update(status="paused", error="Worker could not start.")
+                    save(target, state, opts)
+            raise
         print(f"Use /collect {target.stem} when finished.")
         return
     with exclusive(target):

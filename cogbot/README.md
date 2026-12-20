@@ -1,8 +1,33 @@
-# Cogbot 0.13 · Hermes CLI
+# Cogbot v0.14 · Web, Desktop and CLI
 
-Start a project conversation by typing `cogbot`. You can plan, ask follow-up questions, propose changes, and inspect a diff without leaving PowerShell. Tools run locally. You decide which model receives prompts and tool results.
+## Open a project
 
-For this branch, install from the full checkout with `python -I cogbot/install.py` and confirm `cogbot --version` shows 0.13.0. The release installers below follow the latest stable tag.
+**Windows desktop** — Download the `Cogbot-Windows-x64` artifact from a successful [Web and Desktop build](https://github.com/0xaditya-sys/cogbot-engine/actions/workflows/cogbot-dashboard.yml?query=branch%3Acogbot-v0.14). Extract the whole ZIP, keep the `_internal` directory beside `Cogbot.exe`, and open the executable to choose a folder. This unsigned development build includes the portable engine. It uses Edge or Chrome in a separate app window. You need a local model server or hosted model credentials. GitHub may require sign-in for artifact downloads.
+
+**From source** — Python 3.11+ and Git are enough to start the portable dashboard. In a checkout of this branch, replace the example path with your project folder and choose one command.
+
+```sh
+python -I cogbot/start.py web --lite --repo "/path/to/project"
+python -I cogbot/start.py desktop --lite --repo "/path/to/project"
+```
+
+The browser opens on a random loopback port. Use `--no-open` in web mode to print the URL, or `--listen-port 8160` to pin the dashboard port. Keep the link private. Its fragment grants access to project data and approval actions for this launch. Stop the server with Ctrl+C. Desktop mode opens a dedicated Edge, Chrome, or Chromium window with a temporary profile and stops the local server when that browser process exits. On a Python installation with Tk, `cogbot/Cogbot.pyw` also opens the folder picker.
+
+**Full Hermes** — Install from this branch with `python -I cogbot/install.py`, confirm `cogbot --version` shows 0.14.0, then run `cogbot web`, `cogbot desktop`, or `cogbot` inside your project. The release installers below follow the latest stable tag. For a portable-only installation use `python -I cogbot/install.py --lite` and keep `--lite` on launch commands.
+
+## Dashboard workflow
+
+1. Open **Settings** to choose a provider and discover or enter a model ID. A local provider port overrides its default. Provider and model preferences are shared with the CLI. API keys entered here stay in process memory. Hosted providers receive selected project context and can charge for requests.
+2. Use **Plan** or **Review** for read-only work and **Code** for proposals. Reference project files with the plus button. Enter sends and Shift+Enter adds a line. Ctrl+K starts a new chat. Saved sessions and proposals live locally in plain text. Use `--no-save` for memory-only conversations.
+3. **Files** searches the filtered project snapshot. Use `--include-untracked` for untracked Git files. Ctrl+S stages an editor change in Cogbot's proposal. **Changes** shows every file before you choose Apply all or Discard. Cogbot checks that source files still match their originals. Review unsaved edits before closing or reloading.
+4. **Auto** and **Parallel** launch detached tasks. **Agents** shows checkpoints, editor assignments, review evidence and usage. Cancel takes effect between calls. Collect brings a proposal into chat for review. Background tasks require local session storage and Docker mode. To enable real test runs, install Docker, pull the image, and pass a test command last, for example `cogbot web --test python -m unittest discover`. Without a test command a proposal can remain untested.
+5. Open **Terminal** with Ctrl + backtick. Approve each command after inspecting it. Each command starts in a fresh filtered snapshot including pending edits. Docker defaults to Linux, no network and a 90-second timeout. Commands have no persistent working directory or interactive stdin. The optional `--sandbox host` runs commands with your OS permissions and disables autonomous tasks. Use only with trusted inputs.
+6. **GitHub** previews public issues for model-assisted fixes, links to origin and branch comparisons, and supports local status, branch creation, switching, undo and commit of the latest applied batch. Local Git hooks may run. Pushes and pull request creation remain manual.
+7. **Usage** tracks foreground calls, token counts and available cost estimates. Background workers report separately under Agents. Missing prices remain unpriced.
+
+## Validation
+
+Run `python -m unittest discover -s cogbot/tests -v`. With Chrome and Playwright installed, run `python cogbot/tests/dashboard_smoke.py` to exercise the browser against a loopback model and throwaway Git project. On Linux, run `xvfb-run -a python -I cogbot/tests/desktop_smoke.py` to verify that the desktop window loads the authenticated workspace. The Windows build exercises the packaged server and worker separately.
 
 ## Install on Windows
 

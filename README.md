@@ -1,10 +1,14 @@
 # Cogbot Engine
 
-A personal coding assistant for your terminal, built on Hermes. Run **`cogbot`** inside a project, choose a local or hosted model with **`/settings`**, then plan, edit and review changes in one conversation.
+Cogbot is a coding assistant for the browser, desktop and terminal. Plan changes, run parallel coding tasks, and review edits across files before applying them.
 
-**[PowerShell installation and first session](cogbot/README.md)** · [Source](cogbot) · [Tests](cogbot/tests)
+**[Start v0.14](cogbot/README.md#open-a-project)** · [Windows builds](https://github.com/0xaditya-sys/cogbot-engine/actions/workflows/cogbot-dashboard.yml?query=branch%3Acogbot-v0.14) · [Dashboard guide](cogbot/README.md#dashboard-workflow) · [Tests](cogbot/tests)
 
-### Quick install for PowerShell
+### Try the v0.14 development branch
+
+From this checkout, run `python -I cogbot/start.py web --lite --repo "/path/to/project"` or replace `web` with `desktop`. Choose your model in Settings. For full Hermes, install with `python -I cogbot/install.py` and use `cogbot web` or `cogbot desktop` in a project.
+
+### Stable release for PowerShell
 
 Run once in Windows PowerShell or PowerShell 7. This executes the [release installer](https://github.com/0xaditya-sys/cogbot-engine/releases/latest), which downloads a private Python environment and full Hermes.
 
@@ -16,7 +20,7 @@ Open a project and type `cogbot`. Setup asks for your provider, model, optional 
 
 [Linux and macOS](cogbot/README.md#install-on-linux-macos-or-wsl) · [Benchmark results and limitations](cogbot/BENCHMARKS.md)
 
-**CLI development branch · 0.13.0** · Use `/parallel TASK` to coordinate up to three independent file editors, then test and review the combined proposal. Cogbot checks Python signatures through re-exports and restores an earlier proposal when a repair swaps one failing test for another. [Read the guide](cogbot/README.md#parallel-editing) or [inspect the evaluation](cogbot/BENCHMARKS.md). The release installer above follows the stable tag. To try 0.13, run `python -I cogbot/install.py` in a full checkout of this branch and check `cogbot --version`.
+Use `/parallel TASK` to coordinate up to three independent file editors, then test and review the combined proposal. [Read the CLI guide](cogbot/README.md#parallel-editing) or [inspect the evaluation](cogbot/BENCHMARKS.md).
 
 Type `/auto TASK` to plan a change, coordinate edits across files and check the result against your requirements. Use `/background TASK` to keep working after you close the CLI. Reopen the same project, run `/tasks`, then `/collect ID` and review the diff. Only `/apply` writes the proposal. [See the task guide](cogbot/README.md#autonomous-tasks) for test setup, approvals and limits.
 

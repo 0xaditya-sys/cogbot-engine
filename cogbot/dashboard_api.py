@@ -231,6 +231,6 @@ class Dashboard:
                     raise ValueError("Choose Parallel mode instead of a command prefix.")
                 jobs.handle(s, "/background", ("--parallel " if data.get("parallel") else "") + goal)
             else:
-                jobs.handle(s, "/" + action, data["id"])
+                jobs.handle(s, "/" + action, data["id"], detached=True)
         else:
             raise ValueError("Unknown or disabled action.")
