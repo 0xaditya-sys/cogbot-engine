@@ -1,7 +1,7 @@
 name: Cogbot v0.13 scorecard
 on:
   push:
-    branches: [cogbot-v0.13]
+    branches: [cogbot-v0.13-validation]
     paths: ['.github/workflows/cogbot-scorecard.yml']
   workflow_dispatch:
 permissions:
@@ -9,10 +9,10 @@ permissions:
   contents: read
 env:
   EXTERNAL: '50613695827'
-  COGBOT: '50614025433'
+  COGBOT: '50633410830'
 jobs:
   combine:
-    if: github.repository == '0xaditya-sys/cogbot-engine' && github.ref == 'refs/heads/cogbot-v0.13'
+    if: github.repository == '0xaditya-sys/cogbot-engine' && github.ref == 'refs/heads/cogbot-v0.13-validation'
     runs-on: ubuntu-latest
     timeout-minutes: 340
     steps:
@@ -36,7 +36,7 @@ jobs:
             gh run download "$id" --repo "$GITHUB_REPOSITORY" --pattern 'trials-*' --dir "$RUNNER_TEMP/trials/$id"
           }
           collect "$EXTERNAL" 2191ec68c3f8fba0efb9b1217ed65c4b2781aef7
-          collect "$COGBOT" 5343ff2168b22a7913b27b57713b745e13607372
+          collect "$COGBOT" efe2acc0a1e8204fc736c5a26904d262c1965094
       - name: Verify all 800 attempts and summarize completions and resources
         run: |
           python cogbot/bench/test_matrix.py
@@ -72,4 +72,4 @@ jobs:
           git add -- cogbot/bench/results-v0.13.jsonl cogbot/bench/SCORECARD-v0.13.md
           git diff --cached --quiet && exit 0
           git commit -m 'Record all 800 matched v0.13 CLI trials and coverage counts'
-          git push origin HEAD:refs/heads/cogbot-v0.13
+          git push origin HEAD:refs/heads/cogbot-v0.13-validation

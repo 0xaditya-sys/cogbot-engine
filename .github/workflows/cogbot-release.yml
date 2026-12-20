@@ -1,12 +1,15 @@
 name: Cogbot release
 on:
   push:
-    branches: [main, cogbot-v0.13]
+    branches: [main, cogbot-v0.13, cogbot-v0.13-validation]
     paths:
       - 'cogbot/release/**'
       - 'cogbot/manage.py'
       - 'cogbot/start.py'
       - 'cogbot/shell.py'
+      - 'cogbot/native.py'
+      - 'cogbot/parallel.py'
+      - 'cogbot/autonomy.py'
       - 'cogbot/semantics.py'
       - 'cogbot/onboarding.py'
       - 'cogbot/__init__.py'
