@@ -150,7 +150,7 @@ dialog input,dialog select{background:#141416}
 #approval{width:min(660px,94vw)}
 #approval pre{margin-top:14px;max-height:50vh;overflow:auto;background:#111;padding:14px;border-radius:9px}
 #error{color:#ffafa4;margin-top:10px;font-size:13px;overflow-wrap:anywhere}
-#toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);border:1px solid #424246;background:#29292c;color:#eee;box-shadow:0 10px 30px #0005;border-radius:12px;padding:12px 20px;max-width:92%;overflow-wrap:anywhere;z-index:6}
+#toast{pointer-events:none;position:fixed;bottom:22px;left:50%;transform:translateX(-50%);border:1px solid #424246;background:#29292c;color:#eee;box-shadow:0 10px 30px #0005;border-radius:12px;padding:12px 20px;max-width:92%;overflow-wrap:anywhere;z-index:6}
 @media(max-width:1150px){#desk:has(#pane:not([hidden])) #chat{display:none}.panehead button:first-child{display:flex}.panehead button:last-child{display:none}}
 @media(min-width:1151px){#desk:has(#pane:not([hidden])) h1{font-size:32px}#desk:has(#pane:not([hidden])) #quick{gap:5px}#desk:has(#pane:not([hidden])) #quick button{padding:5px 8px;font-size:12px}}
 @media(max-width:800px){aside{position:fixed;inset:0 auto 0 0;z-index:5}#shade{display:block;background:#0008;position:fixed;inset:0;z-index:4}.collapsed #shade{display:none}header{padding:0 10px}#center,#messages{padding-inline:15px}#quick{gap:5px}#quick button{font-size:12px;padding:6px 10px}#prompt{font-size:16px}#hero{margin-bottom:24px}#branch{max-width:27%}#model{max-width:36%}#scope{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}

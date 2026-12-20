@@ -305,17 +305,27 @@ function tree() {
 async function read(path,create=false) {
   if (dirty) return toast("Stage or revert your current edits.");
   const ticket=++requestNumber;
-  const {text,original:digest}=create?{text:"",original:null}:await api("read",{path});
-  if (ticket!==requestNumber||tab!=="files"||dirty) return;
-  originalDigest=digest;
+  // Retire the previous editor synchronously, even if both files have identical text.
+  const panel=$("file");
+  panel.textContent="Opening "+path+"…";
+  let source;
+  try {
+    source=create?{text:"",original:null}:await api("read",{path});
+  } catch (e) {
+    if (ticket===requestNumber && panel.isConnected) panel.textContent=e.message;
+    return;
+  }
+  if (ticket!==requestNumber||!panel.isConnected||dirty) return;
+  originalDigest=source.original;
   current=path;
   tree();
-  $("file").innerHTML='<div class="row"><b class="truncate">'+esc(path)+'</b><span class="grow"></span>'+
+  panel.innerHTML='<div class="row"><b class="truncate" id="editorPath">'+esc(path)+'</b>'+
+    (state.edits.includes(path)?'<small class="pass">Staged</small>':'')+'<span class="grow"></span>'+
     button("revert","Revert","")+button("stage","Stage edit","primary")+'</div>'+
     '<div class="editor"><pre id="lines" aria-hidden="true"></pre><textarea id="editor" aria-label="Code editor" autocomplete="off" spellcheck="false" wrap="off"></textarea></div>'+
     '<div class="hint">Ctrl S stages edits for review. Files change only after you apply.</div>';
   const el=$("editor");
-  el.value=text;
+  el.value=source.text;
   const original=el.value;
   el.oninput=()=>{
     dirty=el.value!==original;
@@ -342,7 +352,6 @@ async function stage() {
     dirty=false;
     tree();
     await read(current);
-    toast("Staged for review");
   } finally { el.readOnly=false; }
 }
 function changes() {

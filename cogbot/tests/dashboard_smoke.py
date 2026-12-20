@@ -53,10 +53,13 @@ def exercise(link, repo):
         click("Files")
         for path in ("one.txt", "two.txt"):
             click(path)
+            expect(p.locator("#editorPath")).to_have_text(path)
             editor = p.get_by_label("Code editor")
             expect(editor).to_have_value("before\n")
             editor.fill("after\n")
+            expect(p.get_by_role("button",name="Stage edit")).to_be_enabled()
             click("Stage edit")
+            expect(p.locator("#file .pass")).to_have_text("Staged")
             expect(editor).to_be_editable()
             expect(p.locator("#tree .changed")).to_have_count(1 if path == "one.txt" else 2)
             assert (repo / path).read_text() == "before\n"
