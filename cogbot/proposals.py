@@ -216,3 +216,32 @@ def accept_slots(tools, content, paths, required):
         except BaseException:
             tools.work.edits = before
             raise
+
+
+def targeted_context(work, goal):
+    """Ground a bounded request in named source, never silently omit a target."""
+    from .dependencies import test_path
+    paths = explicit_targets(goal)
+    if not 1 <= len(paths) <= 4 or not requested(goal):
+        return None
+    if re.search(r"(?i)\b(create|rename|delete|new file|tests?|coverage)\b", goal):
+        return None
+    if any(p not in work.base or test_path(p) for p in paths):
+        return None
+    files = work.files()
+    if any(p in files and p not in paths for p in PATH.findall(goal)):
+        return None
+    chunks = []
+    for p in paths:
+        source = files[p]
+        if len(source) < 1800:
+            chunks.append(f"{p} lines 1-{len(source.splitlines())}\n" + source)
+            continue
+        # Request each excerpt independently so the first large file cannot
+        # consume the budget for the public export or another consumer.
+        query = p + " " + PATH.sub(lambda m: "" if m[1] in files else m[0], goal)
+        selected = snippets(work, query + " Only edit the named target.")
+        if not selected.startswith(p + " lines "):
+            return None
+        chunks.append(selected[:3200])
+    return paths, "\n\n".join(chunks)

@@ -191,11 +191,15 @@ def infer(work, opts, mode, prompt, goal):
     local.mode, local.history, local.emit = mode, [], None
     local.no_save, local.repairing, local.access = True, True, "files"
     local.steps = min(opts.steps, 12)
+    small = sum(len(p)+len(src)+8 for p, src in work.files().items()) < 6000
+    local.target_context = None
+    if not small and opts.runtime == "hermes" and opts.provider == "ollama":
+        local.target_context = proposals.targeted_context(work, goal)
     if mode == "plan":
         reviewing = prompt.startswith(REVIEW)
         local.checklist = checklist(reviewing)
         if (reviewing and opts.runtime == "hermes" and opts.provider == "ollama"
-                and sum(len(p)+len(src)+8 for p, src in work.files().items()) < 6000):
+                and (small or local.target_context)):
             refs = references(changed_lines(work))
             fields = local.checklist["items"]["properties"]
             del fields["path"], fields["evidence"]
@@ -291,6 +295,10 @@ def execute(work, opts, state, save, stop):
         state["plan"] = plan(ask("plan", PLAN + hint + brief), rows, work)
         if opts.runtime == "hermes" and opts.provider == "ollama":
             transaction = proposals.transaction_paths(work, goal)
+            if not transaction and len(proposals.explicit_targets(goal)) > 1:
+                focused = proposals.targeted_context(work, goal)
+                if focused:
+                    transaction = focused[0]
             if transaction and not state.get("parallel"):
                 # Keep every numbered requirement. A single atomic proposal
                 # avoids exposing a half-completed API migration to later turns.

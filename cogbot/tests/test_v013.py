@@ -146,3 +146,23 @@ class Parallel(unittest.TestCase):
             autonomy.execute(self.work, self.opts, state, lambda: None, lambda: None)
         self.assertEqual(seen[-1], {"a.py": "A = 2\n"})
         self.assertEqual(state["edits"], seen[-1])
+
+    def test_named_large_files_get_bounded_planning_context(self):
+        from cogbot import proposals
+        self.work.base["library/model.py"] = "# unrelated\n"*1000 + "def parse(x):\n    return x\n"
+        self.work.base["library/__init__.py"] = "from .model import parse\n"
+        task = ("Update library/model.py to add is_valid using parse. "
+                "Update library/__init__.py to re-export is_valid.")
+        paths, source = proposals.targeted_context(self.work, task)
+        self.assertEqual(paths, ("library/model.py", "library/__init__.py"))
+        self.assertIn("def parse", source)
+        self.assertIn("from .model import parse", source)
+        self.assertNotIn("unrelated", source)
+        self.opts.provider = "ollama"
+        self.opts.runtime = "hermes"
+        with patch.object(engine, "hermes", return_value="[]") as model:
+            autonomy.infer(self.work, self.opts, "plan", autonomy.PLAN, task)
+            self.assertEqual(model.call_args.args[1].target_context, (paths, source))
+        self.assertIsNone(proposals.targeted_context(self.work, task.replace("parse.", "unknown.")))
+        self.assertIsNone(proposals.targeted_context(self.work, task + " Read b.py."))
+        self.assertIsNone(proposals.targeted_context(self.work, "Update test_a.py."))

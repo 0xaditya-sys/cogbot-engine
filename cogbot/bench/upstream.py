@@ -59,7 +59,7 @@ else:
 
 def evaluate(name):
     sys.path.insert(0, str(ROOT))
-    from cogbot import jobs, runner
+    from cogbot import jobs, native, runner
     from cogbot.credentials import Keys
     from cogbot.shell import Session
     sha, expected, goal, repro, failure, hidden = TRIALS[name]
@@ -86,7 +86,10 @@ def evaluate(name):
                 raise ValueError("Unexpected test approval")
 
         with patch.object(runner, "authorize", side_effect=approve):
-            session.handle("/auto " + goal)
+            try:
+                session.handle("/auto " + goal)
+            except native.IncompleteResponse:
+                return dict(result="incomplete", status="paused")
         state = jobs.load(next(jobs.directory(session.work).glob("*.json")))
         session.work.edits = {}
         session.refresh(force=True)
