@@ -79,7 +79,9 @@ class Parallel(unittest.TestCase):
             session.handle("/parallel Update a.py. Update b.py.")
         confirm.assert_called_once()
         test.assert_called_once()
-        self.assertEqual(session.work.edits, {"a.py": "A = 2\n", "b.py": "B = 2\n"})
+        # Verify the original line endings survive on every host.
+        self.assertEqual(session.work.edits, {p: self.work.base[p].replace("1", "2")
+                                              for p in ("a.py", "b.py")})
         state = jobs.load(next(jobs.directory(session.work).glob("*.json")))
         self.assertEqual(state["status"], "ready")
         self.assertEqual(state["waves"], [[1, 2]])
@@ -166,3 +168,10 @@ class Parallel(unittest.TestCase):
         self.assertIsNone(proposals.targeted_context(self.work, task.replace("parse.", "unknown.")))
         self.assertIsNone(proposals.targeted_context(self.work, task + " Read b.py."))
         self.assertIsNone(proposals.targeted_context(self.work, "Update test_a.py."))
+
+    def test_parallel_merge_preserves_mixed_file_conventions(self):
+        self.work.base.update({"a.py": "A = 1\r\n", "b.py": "B = 1\n"})
+        expected = {"a.py": "A = 2\r\n", "b.py": "B = 2\n"}
+        with patch.object(parallel, "editor", side_effect=[{k: v} for k, v in expected.items()]):
+            parallel.implement(self.work, self.opts, self.plan, "task", lambda: None)
+        self.assertEqual(self.work.edits, expected)
