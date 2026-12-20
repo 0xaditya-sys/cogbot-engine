@@ -1,4 +1,5 @@
 """Execute a filtered project snapshot. Docker never mounts a host path."""
+from contextvars import ContextVar
 import io
 import os
 from pathlib import Path
@@ -15,11 +16,16 @@ from . import contracts, diagnostics
 from .dependencies import test_path
 from .workspace import SECRET, safe_display, checked_path
 
+APPROVER = ContextVar("cogbot_approval", default=None)
 PROMPT_LOCK = threading.Lock()
 IMAGE = "python:3.12-slim"
 
 
 def authorize(details, word="run"):
+    if prompt := APPROVER.get():
+        if not prompt(safe_display(details), word):
+            raise ValueError("Action declined or expired.")
+        return
     with PROMPT_LOCK:
         if not all(stream.isatty() for stream in (sys.stdin, sys.stdout, sys.stderr)):
             raise ValueError("Approval requires an interactive terminal.")

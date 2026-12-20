@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cogbot</title>
+<link rel="icon" href="/mark.svg">
+<link rel="stylesheet" href="/style.css">
+<script defer src="/app.js"></script>
+</head>
+<body>
+<aside id="side">
+  <div class="brand"><img src="/mark.svg" alt="">Cogbot<button data-act="toggle" data-i="panel" title="Toggle sidebar"></button></div>
+  <button class="new" data-act="new" data-i="plus">New chat<kbd>Ctrl K</kbd></button>
+  <nav id="nav">
+    <button data-tab="files" data-i="folder">Files</button>
+    <button data-tab="agents" data-i="layers">Agents<span id="running"></span></button>
+    <button data-tab="changes" data-i="diff">Changes<span id="count"></span></button>
+    <button data-tab="github" data-i="github">GitHub</button>
+  </nav>
+  <div class="section">Recent chats</div>
+  <div id="recent"></div>
+  <div class="foot">
+    <button data-tab="usage" data-i="chart">Usage</button>
+    <button data-act="settings" data-i="settings">Settings</button>
+    <div class="status"><i></i><span id="connection">Connecting</span><small id="version"></small></div>
+  </div>
+</aside>
+<button id="shade" data-act="toggle" aria-label="Close sidebar"></button>
+<main>
+  <header>
+    <button data-act="toggle" data-i="panel" title="Toggle sidebar"></button>
+    <button data-act="chat" id="project" title="Back to chat" data-i="folder"><b id="root">Workspace</b></button>
+    <span class="separator">/</span><button data-tab="github" id="branch" data-i="branch"></button>
+    <span class="grow"></span>
+    <button data-act="terminal" data-i="terminal" title="Terminal (Ctrl + backtick)"></button>
+    <button data-tab="changes" data-i="split" title="Review changes"></button>
+  </header>
+  <div id="desk">
+    <section id="chat" class="empty">
+      <canvas id="waves" aria-hidden="true"></canvas>
+      <div id="messages" aria-live="polite"></div>
+      <div id="center">
+        <div id="hero"><h1>What are we building?</h1></div>
+        <div id="composer">
+          <div id="attachments"></div>
+          <textarea rows="2" id="prompt" placeholder="Ask Cogbot to build, debug, or explore…" aria-label="Message Cogbot"></textarea>
+          <div class="bar">
+            <button data-act="attach" data-i="plus" title="Add a project file"></button>
+            <button id="mode" data-act="modes" aria-haspopup="true"></button>
+            <span class="grow"></span>
+            <button id="model" data-act="settings"></button>
+            <button id="send" data-act="send" data-i="up" title="Send (Enter)"></button>
+          </div>
+          <div id="menu" hidden></div>
+        </div>
+        <div id="quick">
+          <button data-act="explore" data-i="compass">Explore codebase</button>
+          <button data-act="review" data-i="search">Review code</button>
+          <button data-act="issue" data-i="issue">Fix an issue</button>
+        </div>
+        <div id="notice"></div>
+      </div>
+    </section>
+    <section id="pane" hidden>
+      <div class="row panehead"><button data-act="chat" data-i="back" title="Back to chat"></button><h2 id="title"></h2><span class="grow"></span><button data-act="chat" data-i="close" title="Close panel"></button></div>
+      <div id="content"></div>
+    </section>
+  </div>
+  <section id="term" hidden>
+    <div class="row"><b>Terminal</b><small id="scope"></small><span class="grow"></span><button data-act="clear" data-i="trash" title="Clear output"></button><button data-act="terminal" data-i="close" title="Close terminal"></button></div>
+    <pre id="log"></pre>
+    <label><span>❯</span><input id="command" placeholder="Enter a command" autocomplete="off" spellcheck="false" aria-label="Terminal command"></label>
+  </section>
+</main>
+<dialog id="dialog"></dialog>
+<dialog id="approval"></dialog>
+<div id="toast" role="status" hidden></div>
+</body>
+</html>

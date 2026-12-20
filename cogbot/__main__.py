@@ -20,10 +20,12 @@ def main(argv=None):
     saved_provider, saved_model, saved_port = settings.load()
     parser = argparse.ArgumentParser(prog="cogbot", description="Start an interactive project session, or run a single task.")
     parser.add_argument("--version", action="version", version=f"Cogbot {__version__}")
-    parser.add_argument("mode", nargs="?", choices=["check", "plan", "review", "code", "providers",
+    parser.add_argument("mode", nargs="?", choices=["web", "desktop", "check", "plan", "review", "code", "providers",
                     "setup", "doctor", "version", "update", "rollback", "uninstall"])
     parser.add_argument("task", nargs="?")
     parser.add_argument("--repo", type=Path, default=Path.cwd())
+    parser.add_argument("--listen-port", type=int, default=0, help="Dashboard localhost port (default: automatic)")
+    parser.add_argument("--no-open", action="store_true", help="Print the web URL without launching a browser")
     parser.add_argument("--provider", choices=engine.PROVIDERS, default=os.getenv("COGBOT_PROVIDER", saved_provider))
     parser.add_argument("--model", default=os.getenv("COGBOT_MODEL"))
     parser.add_argument("--port", type=int, help="Override local server port on 127.0.0.1")
@@ -73,8 +75,15 @@ def main(argv=None):
         parser.error("Invalid model ID.")
     if not 1 <= opts.steps <= 100:
         parser.error("--steps must be between 1 and 100.")
-    if opts.resume and (opts.mode is not None or opts.no_save):
+    if opts.resume and (opts.mode not in (None, "web", "desktop") or opts.no_save):
         parser.error("--resume requires interactive mode with session storage.")
+    if opts.mode in ("web", "desktop"):
+        from .dashboard_server import serve
+        if opts.task or opts.test == [] or not 0 <= opts.listen_port <= 65535:
+            parser.error("Use --repo PATH, a valid listen port and a nonempty test command.")
+        desktop = opts.mode == "desktop"
+        opts.mode, opts.access = "code", "files"
+        return serve(opts, desktop)
     if opts.mode == "setup":
         onboarding.setup(opts)
         return 0

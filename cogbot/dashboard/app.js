@@ -1,0 +1,551 @@
+"use strict";
+const $ = id => document.getElementById(id);
+const esc = value => String(value ?? "").replace(/[&<>"']/g, ch =>
+  ({"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"})[ch]);
+const icons = {
+  panel:"M4 4h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V6q0-2 2-2M9 4v16",
+  split:"M4 4h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V6q0-2 2-2M15 4v16",
+  plus:"M12 5v14M5 12h14", close:"M6 6l12 12M6 18 18 6", back:"M20 12H4m7-7-7 7 7 7",
+  up:"M12 20V4m-7 7 7-7 7 7", down:"m6 9 6 6 6-6",
+  folder:"M3 6q0-2 2-2h5l3 3h6q2 0 2 2v9q0 2-2 2H5q-2 0-2-2z",
+  layers:"m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5",
+  diff:"M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2M9 9h6m-3-3v6m-3 4h6",
+  branch:"M6 3v12m0 6a3 3 0 1 0 0-6 3 3 0 1 0 0 6M18 9a3 3 0 1 0 0-6 3 3 0 1 0 0 6M18 9q0 8-9 9",
+  github:"M9 22v-3q-4 1-5-2l-1-1m12 6v-4q0-1-1-2c5-.5 7-3 7-7q0-2-2-4 1-2 0-4-2 0-4 2-3-1-6 0Q7 1 5 1q-1 2 0 4-2 2-2 4 0 6 7 7-1 1-1 3",
+  chart:"M4 20V11m7 9V4m8 16V8", settings:"M4 7h5m6 0h5M4 17h9m6 0h1M9 7a3 3 0 1 0 6 0 3 3 0 1 0-6 0M13 17a3 3 0 1 0 6 0 3 3 0 1 0-6 0",
+  terminal:"m4 5 7 7-7 7m9 0h7", trash:"M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7",
+  search:"M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0m-2 6 6 6",
+  compass:"M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M16 8l-3 6-5 2 3-6z",
+  issue:"M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M14 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
+  code:"m7 6-6 6 6 6m10-12 6 6-6 6M14 4l-4 16", plan:"M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1",
+  auto:"M14 2 4 14h7l-1 8 10-12h-7z", refresh:"M20 11a8 8 0 1 0-2 7M20 4v7h-7"
+};
+const icon = name => '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+icons[name]+'"/></svg>';
+document.querySelectorAll("[data-i]").forEach(el => {
+  el.insertAdjacentHTML("afterbegin", icon(el.dataset.i));
+  if (el.title) el.setAttribute("aria-label",el.title);
+});
+const modes = {
+  code:["Code","Propose edits across files"], plan:["Plan","Outline an implementation"],
+  review:["Review","Inspect code without editing"], auto:["Auto","Run a background task"],
+  parallel:["Parallel","Coordinate up to three editors"]
+};
+const key = location.hash.slice(1) || sessionStorage.getItem("cogbot");
+if (key) sessionStorage.setItem("cogbot",key);
+history.replaceState(null,"","/");
+const mobile = matchMedia("(max-width:800px)");
+document.body.classList.toggle("collapsed",mobile.matches);
+let state, busy=false, mode="code", tab="", tasks=[], pending="", current="", dirty=false;
+let originalDigest=null, selected=[], toastTimer, pollTimer, lastTasks="", requestNumber=0, runningPrompt="";
+const button = (act,label,cls="outline",data="") => '<button class="'+cls+'" data-act="'+act+'" '+data+'>'+label+'</button>';
+function toast(message) {
+  $("toast").textContent=message;
+  $("toast").hidden=false;
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>$("toast").hidden=true,4700);
+}
+function error(err) {
+  if ($("dialog").open && $("error")) $("error").textContent=err.message;
+  else toast(err.message);
+}
+async function api(action,data={}) {
+  const r=await fetch("/api",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+key},
+    body:JSON.stringify({action,rev:state?.rev,...data})});
+  const body=await r.json();
+  if (!r.ok) throw new Error(body.error || "Request failed");
+  return body;
+}
+function connected(ok) {
+  document.body.classList.toggle("offline",!ok);
+  $("connection").textContent=ok ? "Local workspace" : "Disconnected";
+}
+async function run(action,data={}) {
+  if (busy) throw new Error("Wait for the current action to finish.");
+  if (dirty && action!=="edit") throw new Error("Stage or revert your editor changes first.");
+  busy=true;
+  $("send").disabled=true;
+  if ($("error")) $("error").textContent="";
+  pollSoon();
+  try {
+    const response=await api(action,data);
+    state=response.state;
+    return response.result;
+  } catch(e) {
+    try { state=await api("state"); } catch { connected(false); }
+    throw e;
+  } finally {
+    busy=false;
+    pending="";
+    $("send").disabled=false;
+    render();
+    pollSoon();
+  }
+}
+let polling=false;
+function pollSoon() {
+  clearTimeout(pollTimer);
+  pollTimer=setTimeout(poll,80);
+}
+async function poll() {
+  if (polling) return;
+  polling=true;
+  try {
+    const snapshot=await api("live");
+    connected(true);
+    const json=JSON.stringify(snapshot.tasks);
+    if (json!==lastTasks) {
+      tasks=snapshot.tasks;
+      lastTasks=json;
+      $("running").textContent=tasks.filter(t=>!t.finished).length || "";
+      if (tab==="agents") agents();
+    }
+    if (pending && $("stream") && snapshot.stream) {
+      $("stream").textContent=snapshot.stream;
+      $("stream").classList.remove("wait");
+      $("messages").scrollTop=$("messages").scrollHeight;
+    }
+    const p=snapshot.prompt;
+    if (p && p.id!==runningPrompt) {
+      runningPrompt=p.id;
+      $("approval").innerHTML='<h2>Approve '+esc(p.word)+'?</h2><pre>'+esc(p.details)+'</pre><div class="actions">'+
+        button("deny","Decline")+button("allow","Approve","primary")+'</div>';
+      $("approval").showModal();
+    } else if (!p) {
+      runningPrompt="";
+      $("approval").close();
+    }
+  } catch { connected(false); }
+  finally {
+    polling=false;
+    clearTimeout(pollTimer);
+    pollTimer=setTimeout(poll,busy ? 260 : tasks.some(t=>!t.finished) ? 950 : 4000);
+  }
+}
+async function answer(allow) {
+  $("approval").close();
+  await api("approve",{id:runningPrompt,allow});
+}
+$("approval").oncancel=e=>{e.preventDefault(); answer(false).catch(error);};
+function render() {
+  if (!state) return;
+  document.title=state.project+" · Cogbot";
+  $("root").textContent=state.project;
+  $("project").title=state.root;
+  $("branch").innerHTML=icon("branch")+"<span>"+esc(state.branch||"Local folder")+"</span>";
+  $("version").textContent="v"+state.version;
+  $("count").textContent=state.edits.length||"";
+  $("recent").innerHTML=state.recent.map(r=>button("resume",esc(r.title),r.id===state.session?"active":"",
+    'data-id="'+esc(r.id)+'" title="'+esc(r.model+" · "+new Date(r.time).toLocaleString())+'"')).join("") ||
+    '<div class="hint">'+(state.private?"Saving disabled":"No chats yet")+'</div>';
+  $("model").innerHTML="<span>"+esc(state.model||"Select model")+"</span>"+icon("down");
+  $("model").title=state.provider+" / "+(state.model||"Choose a model");
+  $("scope").textContent=(state.sandbox==="docker"?"Docker · "+state.image:"Host permissions")+" · Temporary copy per command";
+  setMode(mode);
+  messages();
+  if (tab==="changes") changes();
+  if (tab==="usage") usage();
+  if (tab==="files" && !dirty) tree();
+  if (tab==="agents") agents();
+}
+function setMode(next) {
+  mode=next;
+  $("mode").innerHTML=icon(mode==="parallel"?"layers":mode==="review"?"search":mode)+modes[mode][0]+icon("down");
+  $("menu").hidden=true;
+  $("notice").textContent=(state.providers[state.provider]?"Project context goes to "+state.provider+". ":"")+
+    (["auto","parallel"].includes(mode)?"Runs in the background. Track progress in Agents.":state.messages.length && !state.private && !state.saved?"Chat not saved.":"");
+}
+function messages() {
+  $("chat").classList.toggle("empty",!state.messages.length&&!pending&&!state.edits.length);
+  const author='<div class="row author"><img src="/mark.svg" alt="">Cogbot</div>';
+  $("messages").innerHTML=state.messages.map(m=>{
+    const user=m.role==="user";
+    const content=esc(m.content).replace(/\x60\x60\x60[^\n]*\n([\s\S]*?)\x60\x60\x60/g,"<pre>$1</pre>");
+    return '<div class="message '+(user?"user":"assistant")+'">'+(user?"":author)+content+"</div>";
+  }).join("")+(pending?'<div class="message user">'+esc(pending)+'</div>'+author+
+    '<div class="message wait" id="stream">Working…</div>':"")+
+    (state.edits.length?button("reviewDiff",icon("diff")+"Review changes · "+state.edits.length+" files"):"");
+  $("messages").scrollTop=$("messages").scrollHeight;
+}
+function modal(title,content,buttons) {
+  $("dialog").innerHTML='<div class="row"><h2>'+esc(title)+'</h2><span class="grow"></span>'+
+    button("close",icon("close"),"",'aria-label="Close"')+'</div>'+content+
+    '<div id="error" role="alert"></div><div class="actions">'+buttons+'</div>';
+  if (!$("dialog").open) $("dialog").showModal();
+}
+function settings() {
+  modal("Model settings",'<p>'+esc(state.runtime)+' runtime · '+(state.private?"Memory only":"Local chat history")+'</p>'+
+    '<label for="provider">Provider</label><select id="provider">'+Object.keys(state.providers).map(p=>
+    '<option '+(p===state.provider?"selected":"")+'>'+esc(p)+'</option>').join("")+'</select>'+
+    '<div id="local"><label for="port">Local port</label><input id="port" type="number" min="1" max="65535"></div>'+
+    '<div id="hosted"><label for="secret">API key · optional, in memory for this launch</label>'+
+    '<input type="password" id="secret" autocomplete="off" placeholder="Use configured key">'+
+    '<p>Selected project text and prompts go to this provider. Charges may apply.</p></div>'+
+    '<label for="modelId">Model ID</label><div class="row"><input id="modelId" autocomplete="off" placeholder="Enter a model ID" list="models">'+
+    '<datalist id="models"></datalist>'+button("list","Discover")+'</div><p>Changing models starts a new chat.</p>',
+    button("ping","Test current")+button("save","Save model","primary"));
+  $("provider").onchange=()=>{
+    const provider=$("provider").value, same=provider===state.provider;
+    $("hosted").hidden=!state.providers[provider];
+    $("local").hidden=state.providers[provider];
+    $("port").value=same?state.port||"":"";
+    $("port").placeholder=provider==="ollama"?"11434":"1234";
+    $("modelId").value=same?state.model||"":"";
+    $("secret").value="";
+    $("models").innerHTML="";
+  };
+  $("provider").onchange();
+}
+function connection() {
+  return {provider:$("provider").value,port:$("port").value?Number($("port").value):null,
+    key:$("secret").value,text:$("modelId").value.trim()};
+}
+function attachments() {
+  $("attachments").innerHTML=selected.map((p,i)=>button("detach",'<span class="truncate">'+esc(p)+'</span>'+icon("close"),"",'data-id="'+i+'"')).join("");
+}
+function pick() {
+  modal("Reference a project file",'<input id="filter" placeholder="Find a file" aria-label="Find a file"><div id="pick"></div>',"");
+  $("filter").oninput=()=>{
+    const query=$("filter").value.toLowerCase();
+    $("pick").innerHTML=state.files.filter(p=>p.toLowerCase().includes(query)).slice(0,100).map(p=>
+      button("selectFile",esc(p),"",'data-id="'+esc(p)+'"')).join("") || '<p>No matching files</p>';
+  };
+  $("filter").oninput();
+  $("filter").focus();
+}
+async function send() {
+  if (busy||dirty) return toast("Finish the current action or stage your edits.");
+  const input=$("prompt").value.trim();
+  if (!input) return $("prompt").focus();
+  if (!state.model) return settings();
+  const text=input+(selected.length?"\nReferenced files\n"+selected.join("\n"):"");
+  const background=["auto","parallel"].includes(mode);
+  pending=text;
+  messages();
+  $("prompt").readOnly=true;
+  try {
+    await run(background?"start":"ask",{mode,text,parallel:mode==="parallel"});
+    $("prompt").value="";
+    selected=[];
+    attachments();
+    if (background) openTab("agents");
+    else if (state.edits.length) openTab("changes");
+  } finally { $("prompt").readOnly=false; }
+}
+function openTab(name) {
+  if (dirty && name!==tab) return toast("Stage or revert your editor changes first.");
+  if (mobile.matches) document.body.classList.add("collapsed");
+  if (tab===name && name==="files") return;
+  tab=name;
+  $("pane").hidden=!tab;
+  document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("active",b.dataset.tab===tab));
+  if (!tab) return $("prompt").focus();
+  $("title").textContent=({files:"Project files",agents:"Agents",changes:"Review changes",github:"GitHub",usage:"Usage"})[tab];
+  $("content").innerHTML="";
+  ({files,agents,changes,github,usage})[tab]();
+}
+function files() {
+  $("content").innerHTML='<div class="row"><input id="find" placeholder="Search files" aria-label="Search files">'+
+    button("create",icon("plus"),"",'title="New file"')+button("refresh",icon("refresh"),"",'title="Refresh snapshot"')+
+    '</div><div id="tree"></div><span class="hint" id="total"></span><div id="file"></div>';
+  $("find").oninput=tree;
+  tree();
+  if (current && state.files.includes(current)) read(current).catch(error);
+}
+function tree() {
+  const open=new Set(Array.from($("tree").querySelectorAll("details[open]"),d=>d.dataset.path));
+  const search=$("find").value.toLowerCase();
+  const paths=state.files.filter(p=>p.toLowerCase().includes(search));
+  $("total").textContent=paths.length+" files · "+state.skipped+" excluded";
+  function folder(items,prefix) {
+    const dirs=new Map(), leaves=[];
+    for (const p of items) {
+      const end=p.indexOf("/",prefix.length);
+      if (end===-1) leaves.push(p);
+      else {
+        const dir=p.slice(0,end+1);
+        if (!dirs.has(dir)) dirs.set(dir,[]);
+        dirs.get(dir).push(p);
+      }
+    }
+    return Array.from(dirs,([dir,children])=>'<details data-path="'+esc(dir)+'" '+(search||open.has(dir)||current.startsWith(dir)?"open":"")+
+      '><summary>'+esc(dir.slice(prefix.length,-1))+'</summary><div>'+folder(children,dir)+'</div></details>').join("")+
+      leaves.map(p=>button("read",esc(p.slice(prefix.length)),(current===p?"active ":"")+(state.edits.includes(p)?"changed":""),
+        'data-id="'+esc(p)+'" title="'+esc(p)+'"')).join("");
+  }
+  $("tree").innerHTML=folder(paths,"");
+}
+async function read(path,create=false) {
+  if (dirty) return toast("Stage or revert your current edits.");
+  const ticket=++requestNumber;
+  const {text,original:digest}=create?{text:"",original:null}:await api("read",{path});
+  if (ticket!==requestNumber||tab!=="files") return;
+  originalDigest=digest;
+  current=path;
+  tree();
+  $("file").innerHTML='<div class="row"><b class="truncate">'+esc(path)+'</b><span class="grow"></span>'+
+    button("revert","Revert","")+button("stage","Stage edit","primary")+'</div>'+
+    '<div class="editor"><pre id="lines" aria-hidden="true"></pre><textarea id="editor" aria-label="Code editor" autocomplete="off" spellcheck="false" wrap="off"></textarea></div>'+
+    '<div class="hint">Ctrl S stages edits for review. Files change only after you apply.</div>';
+  const el=$("editor");
+  el.value=text;
+  const original=el.value;
+  el.oninput=()=>{
+    dirty=el.value!==original;
+    document.querySelector('[data-act="stage"]')?.toggleAttribute("disabled",!dirty);
+    $("lines").textContent=el.value.split("\n").map((_,i)=>i+1).join("\n");
+  };
+  el.oninput();
+  el.onscroll=()=>$("lines").scrollTop=el.scrollTop;
+  el.onkeydown=e=>{
+    if (e.key==="Tab") {
+      e.preventDefault();
+      el.setRangeText("    ",el.selectionStart,el.selectionEnd,"end");
+      el.oninput();
+    }
+  };
+  if (create) el.focus();
+}
+async function stage() {
+  if (!dirty) return;
+  const el=$("editor");
+  el.readOnly=true;
+  try {
+    await run("edit",{path:current,text:el.value,original:originalDigest});
+    dirty=false;
+    tree();
+    await read(current);
+    toast("Staged for review");
+  } finally { el.readOnly=false; }
+}
+function changes() {
+  if (!state.edits.length) {
+    $("content").innerHTML='<h3>No proposed changes</h3><p>Stage an edit in Files or ask Cogbot to change your project.</p>'+
+      button("files","Browse files")+button("undo","Undo last apply","");
+    return;
+  }
+  let html="", add=0, del=0;
+  for (const file of state.diff) {
+    html+='<details class="fileDiff" open><summary>'+esc(file.path)+'</summary><pre>';
+    for (const line of file.lines) {
+      const cls=line.startsWith("+")?"plus":line.startsWith("-")?"minus":line.startsWith("@@")?"hunk":"";
+      if (cls==="plus") add++;
+      if (cls==="minus") del++;
+      html+='<span class="'+cls+'">'+esc(line.replace(/\n$/,"").replace(/\r$/,""))+'</span>';
+    }
+    html+="</pre></details>";
+  }
+  $("content").innerHTML='<div class="row wrap"><b>'+state.edits.length+' files</b><span class="pass">+'+add+
+    '</span><span class="danger">−'+del+'</span><span class="grow"></span>'+button("discard","Discard","danger")+
+    button("apply","Apply all","primary")+'</div>'+html;
+}
+function agents() {
+  const open=new Set(Array.from($("content").querySelectorAll("details[open]"),el=>el.dataset.id));
+  $("content").innerHTML='<div class="row wrap">'+button("auto",icon("auto")+"Auto task")+button("parallel",icon("layers")+"Parallel task")+'</div>'+
+    '<p>'+(state.private?"Restart without --no-save to run background tasks.":"Tasks run independently of this chat. Collect a finished proposal to review it.")+'</p>'+
+    (tasks.map(t=>{
+      const id='data-id="'+esc(t.id)+'"';
+      return '<article class="box"><div class="row"><i></i><b>'+esc(t.status)+'</b><small>'+esc(t.parallel?"Parallel":"Auto")+
+        ' · '+esc(t.step)+' / '+esc(t.total)+' steps · '+esc(t.files)+' files</small></div><p>'+esc(t.goal)+'</p>'+
+        t.workers.map((w,i)=>'<div class="worker"><b>Editor '+(i+1)+' · '+esc(w.status)+'</b><br>'+esc(w.action)+
+          '<br><small>'+esc(w.files.join(", "))+'</small></div>').join("")+
+        '<details '+id+(open.has(t.id)?" open":"")+'><summary>Plan and evidence</summary><pre>'+esc(t.detail)+"\n"+esc(t.usage)+'</pre></details>'+
+        (t.finished?(t.files?button("collect","Collect changes","primary",id):"")+
+          (["paused","cancelled","needs-review"].includes(t.status)?button("continue","Continue","outline",id):""):
+          button("cancel","Cancel task","danger",id))+'</article>';
+    }).join("")||'<div class="box">No tasks in this project yet.</div>');
+}
+function usage() {
+  $("content").innerHTML='<p>Model activity in this window. Background usage is tracked separately under Agents.</p>'+
+    '<div class="box"><h3>'+esc(state.provider)+' · '+esc(state.model||"No model")+'</h3><p>'+esc(state.usage.split("\n")[0])+'</p>'+
+    button("settings","Model settings")+'</div>'+state.stats.map(r=>'<div class="box"><h3>'+esc(r.model)+'</h3><p>'+r.calls+
+    ' calls · '+(r.estimated?"~":"")+r.input.toLocaleString()+' input · '+r.output.toLocaleString()+' output tokens</p>'+
+    (r.calls>r.unknown?"$"+r.cost.toFixed(5):"")+(r.unknown?" "+r.unknown+" unpriced calls":"")+'</div>').join("");
+}
+async function github() {
+  $("content").innerHTML='<div class="row wrap">'+button("issue",icon("issue")+"Import public issue")+
+    (state.remote?'<a href="'+esc(state.remote)+'" target="_blank" rel="noopener noreferrer">Open repository ↗</a>':"")+
+    '</div><p>Preview a public GitHub issue before sending it to your model. Branches and commits stay local.</p><div id="git"></div>';
+  if (!state.git) { $("git").textContent="This folder has no local Git repository."; return; }
+  if (busy || dirty) { $("git").innerHTML=button("github","Refresh Git status"); return; }
+  try {
+    const info=await run("git");
+    if (!$("git")) return;
+    $("git").innerHTML='<div class="box"><h3>Working tree</h3><pre>'+esc(info.status)+'</pre></div>'+
+      '<label for="branches">Local branches</label><div class="row"><select id="branches">'+
+      info.branches.map(b=>'<option '+(state.branch===b?"selected":"")+'>'+esc(b)+'</option>').join("")+'</select>'+
+      button("switch","Switch")+'</div><div class="row box"><input id="branchName" aria-label="New branch name" placeholder="New branch">'+button("branch","Create")+
+      '</div><div class="box"><h3>Last applied batch</h3><p>Commit only files from the last apply or restore them.</p>'+
+      '<input id="commitMsg" placeholder="Commit message" aria-label="Commit message"><div class="actions">'+button("undo","Undo apply")+button("commit","Commit","primary")+'</div></div>';
+  } catch(e) { error(e); }
+}
+function issue() {
+  modal("Import a GitHub issue",'<p>Cogbot fetches the public report without credentials. Review it before sharing project context with your model.</p>'+
+    '<input id="issue" aria-label="Public issue" placeholder="owner/repository#123">',button("import","Preview issue","primary"));
+  $("issue").focus();
+}
+async function command() {
+  const text=$("command").value.trim();
+  if (!text||busy) return;
+  const log=$("log");
+  $("command").value="";
+  log.textContent+="❯ "+text+"\n";
+  try {
+    const result=await run("terminal",{text});
+    log.textContent+=result.output+"\n[exit "+result.code+"]\n";
+  } catch(e) { log.textContent+=e.message+"\n"; }
+  log.textContent=log.textContent.slice(-80000);
+  log.scrollTop=log.scrollHeight;
+  $("command").focus();
+}
+async function action(name,id) {
+  if (name==="toggle") return document.body.classList.toggle("collapsed");
+  if (name==="allow"||name==="deny") return answer(name==="allow");
+  if (name==="close") return $("dialog").close();
+  if (!state) return;
+  switch(name) {
+    case "chat": return openTab("");
+    case "files": case "github": return openTab(name);
+    case "reviewDiff": return openTab("changes");
+    case "new": case "resume":
+      await run(name,{id});
+      selected=[]; current=""; attachments();
+      $("prompt").value="";
+      setMode(state.mode);
+      return openTab("");
+    case "settings": return settings();
+    case "list": {
+      const models=await run("models",connection());
+      if ($("models")) {
+        $("models").innerHTML=models.map(m=>'<option value="'+esc(m)+'"></option>').join("");
+        $("error").textContent=models.length+" available · select or type an ID";
+        $("modelId").focus();
+        $("modelId").showPicker?.();
+      }
+      return;
+    }
+    case "save":
+      await run("model",connection());
+      $("dialog").close();
+      return toast("Model settings saved");
+    case "ping": {
+      const result=await run("ping");
+      if ($("error")) $("error").textContent=result;
+      return;
+    }
+    case "modes":
+      $("menu").innerHTML=Object.entries(modes).map(([key,[title,desc]])=>
+        button("choose","<span>"+title+"<small>"+desc+"</small></span>",mode===key?"active":"",'data-id="'+key+'"')).join("");
+      $("menu").hidden=!$("menu").hidden;
+      return;
+    case "choose": setMode(id); return $("prompt").focus();
+    case "attach": return pick();
+    case "selectFile":
+      if (!selected.includes(id)) selected.push(id);
+      $("dialog").close();
+      attachments(); return $("prompt").focus();
+    case "detach": selected.splice(Number(id),1); return attachments();
+    case "send": return send();
+    case "auto": case "parallel":
+      setMode(name); return openTab("");
+    case "review": case "explore":
+      setMode(name==="review"?"review":"plan");
+      $("prompt").value=name==="review"?"Review this project's code for correctness and missing tests.":"Explain this codebase, its entry points, and how the main modules fit together.";
+      return $("prompt").focus();
+    case "terminal":
+      $("term").hidden=!$("term").hidden;
+      if (!$("term").hidden) $("command").focus();
+      return;
+    case "clear": $("log").textContent=""; return;
+    case "read": return read(id);
+    case "create":
+      if (dirty) return toast("Stage or revert your current edits.");
+      modal("New file",'<label for="path">Project-relative path</label><input id="path" placeholder="src/example.py">',button("createFile","Open editor","primary"));
+      return $("path").focus();
+    case "createFile": {
+      const path=$("path").value.trim();
+      if (!path || state.files.includes(path)) throw new Error("Use a new project path.");
+      $("dialog").close();
+      return read(path,true);
+    }
+    case "revert": dirty=false; return read(current,!state.files.includes(current));
+    case "stage": return stage();
+    case "refresh":
+      await run("refresh");
+      if (current && state.files.includes(current)) return read(current);
+      $("file").innerHTML="";return;
+    case "discard": case "apply":
+      return modal(name==="apply"?"Apply all changes?":"Discard all changes?",
+        "<p>"+(name==="apply"?"Write the reviewed proposal to disk.":"Remove the pending edits from this session.")+"</p><pre>"+
+        esc(state.edits.join("\n"))+"</pre>",button("close","Cancel")+button("confirm",name==="apply"?"Apply changes":"Discard",name==="apply"?"primary":"danger",'data-id="'+name+'"'));
+    case "confirm": {
+      $("dialog").close();
+      const result=await run(id,{confirm:id});
+      return toast(result || "Proposal discarded");
+    }
+    case "cancel": case "continue": case "collect":
+      await run(name,{id});
+      if (state.edits.length) openTab("changes");
+      else toast(name==="cancel"?"Cancellation requested":"Task updated");
+      return;
+    case "issue": return issue();
+    case "import": {
+      const text=$("issue").value;
+      $("dialog").close();
+      await run("issue",{text});
+      return openTab(state.edits.length?"changes":"");
+    }
+    case "switch": case "branch": case "commit": case "undo": {
+      const field={switch:"branches",branch:"branchName",commit:"commitMsg"}[name];
+      await run(name,{text:field?$(field).value:""});
+      current="";
+      toast("Workspace updated");
+      return openTab("github");
+    }
+  }
+}
+document.addEventListener("click",e=>{
+  const b=e.target.closest("button");
+  if (!e.target.closest("#menu,#mode")) $("menu").hidden=true;
+  if (b?.dataset.tab && state) openTab(b.dataset.tab);
+  if (b?.dataset.act) action(b.dataset.act,b.dataset.id).catch(error);
+});
+document.addEventListener("keydown",e=>{
+  if ($("dialog").open||$("approval").open||e.isComposing) return;
+  if (e.key==="Escape") { $("menu").hidden=true; return; }
+  if (e.ctrlKey||e.metaKey) {
+    const act={k:"new",s:"stage",Backquote:"terminal"}[e.code==="Backquote"?e.code:e.key.toLowerCase()];
+    if (act) {e.preventDefault();action(act).catch(error);return;}
+  }
+  if (e.key==="Enter"&&!e.shiftKey) {
+    if (e.target===$("prompt")) {e.preventDefault();action("send").catch(error);}
+    if (e.target===$("command")) command().catch(error);
+  }
+});
+window.addEventListener("beforeunload",e=>{
+  if (dirty||busy||state?.edits.length&&!state.saved) {e.preventDefault();e.returnValue=true;}
+});
+function waves() {
+  const canvas=$("waves"), w=canvas.clientWidth,h=canvas.clientHeight;
+  if (!w||!h) return;
+  const scale=Math.min(2,window.devicePixelRatio);
+  canvas.width=w*scale;canvas.height=h*scale;
+  const ctx=canvas.getContext("2d");
+  ctx.scale(scale,scale);
+  ctx.lineWidth=.8;
+  for (let n=0;n<47;n++) {
+    const t=n/46;
+    ctx.strokeStyle="rgba(183,191,207,"+(.045+.13*Math.pow(1-t,2))+")";
+    ctx.beginPath();
+    for (let x=0;x<=w+2;x+=2) {
+      const u=x/w;
+      const y=.52+.55*t+.14*Math.sin(6.5*u-1+3*t)+.14*Math.cos(9*u+2.7-4*t)
+        +.065*Math.sin(13*u+1.6+3*t)+.035*Math.cos(19*u+2*t);
+      ctx.lineTo(x,h*y);
+    }
+    ctx.stroke();
+  }
+}
+new ResizeObserver(waves).observe($("waves"));
+api("state").then(data=>{
+  state=data; mode=data.mode; render(); poll();
+}).catch(e=>{connected(false);$("notice").textContent=e.message;});

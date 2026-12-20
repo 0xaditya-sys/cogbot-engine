@@ -1,5 +1,5 @@
 """Concurrent file-only editors. The coordinator alone publishes a merged overlay."""
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from copy import copy
 import json
 import threading
@@ -67,14 +67,19 @@ def editor(work, opts, step, context):
             if child.edits.get(p) != work.edits.get(p)}
 
 
-def implement(work, opts, steps, context, stop):
+def implement(work, opts, steps, context, stop, progress=None):
     """Validate again at merge. A failed worker leaves the previous checkpoint intact."""
     if not 2 <= len(steps) <= MAX_WORKERS or wave(work, steps, opts.test) != len(steps):
         raise ValueError("Parallel steps must be independent.")
     initial = work.edits.copy()
     with ThreadPoolExecutor(max_workers=len(steps)) as pool:
         futures = [pool.submit(editor, work, opts, step, context) for step in steps]
-        results = [f.result() for f in futures]
+        results = [None] * len(futures)
+        for future in as_completed(futures):
+            index = futures.index(future)
+            results[index] = future.result()
+            if progress:
+                progress(index)
     stop()
     edits, paths = [], set()
     for step, result in zip(steps, results):

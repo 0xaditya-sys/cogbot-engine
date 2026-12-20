@@ -167,6 +167,10 @@ def run(work, opts, target, state):
             passing = {key: state[key] for key in ("edits", "issues", "test", "review")}
         if passing and state["status"] in {"checking", "reviewing"}:
             record = dict(state, **passing)
+        if record["status"] != "implementing":
+            record.pop("workers", None)
+        if hasattr(opts, "usage"):
+            record["usage"] = opts.usage.report()
         save(target, record, opts)
         print(safe_display(describe(record, True)), flush=True)
 
@@ -180,6 +184,7 @@ def run(work, opts, target, state):
         last.update(status="cancelled" if isinstance(exc, KeyboardInterrupt) else "paused",
                     error="Stopped at a checkpoint." if isinstance(exc, KeyboardInterrupt) else
                     f"Worker stopped ({type(exc).__name__}). Check model, project and test settings before /continue.")
+        last.pop("workers", None)
         save(target, last, opts)
         if isinstance(exc, KeyboardInterrupt):
             return
@@ -195,6 +200,8 @@ def launch(work, opts, target):
     if entry.suffix != ".pyz":
         entry = Path(__file__).resolve().with_name("start.py")
     cmd = [sys.executable, "-I", "-X", "utf8", str(entry), "--task-worker"]
+    if getattr(sys, "frozen", False):
+        cmd = [sys.executable, "--task-worker"]
     if opts.runtime == "portable":
         cmd.append("--lite")
     flags = (dict(creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
@@ -238,7 +245,8 @@ def collect(session, state):
                                              dict(role="assistant", content=summary)])[-64:]
     session.opts.history = session.messages.copy()
     session.checkpoint()
-    ui.show_diff(session.work)
+    if not getattr(session.opts, "display", None):
+        ui.show_diff(session.work)
     print("Pending human review. Use /impact, /apply or /discard.")
 
 

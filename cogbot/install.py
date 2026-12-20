@@ -98,6 +98,9 @@ def install():
             for path in sorted(source.glob("*.py")):
                 if path.name != "install.py":
                     bundle.write(path, "cogbot/" + path.name)
+            for path in sorted((source / "dashboard").glob("*")):
+                if path.suffix in {".html", ".js", ".css", ".svg"}:
+                    bundle.write(path, "cogbot/dashboard/" + path.name)
             license_path = source.parent / "LICENSE"
             if license_path.is_file():
                 bundle.write(license_path, "LICENSE")

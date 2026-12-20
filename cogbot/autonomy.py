@@ -306,11 +306,17 @@ def execute(work, opts, state, save, stop):
                                       action="Coordinate changes in the named files",
                                       check=" ".join(s["check"] for s in state["plan"])[:2400])]
     while state["cursor"] < len(state["plan"]):
-        checkpoint("implementing")
         remaining = state["plan"][state["cursor"]:]
         width = parallel.wave(work, remaining, opts.test) if state.get("parallel") else 1
+        state["workers"] = [dict(action=s["action"], files=s["files"], status="running")
+                            for s in remaining[:width]]
+        checkpoint("implementing")
         if width > 1:
-            parallel.implement(work, opts, remaining[:width], brief, stop)
+            def completed(index):
+                state["workers"][index]["status"] = "awaiting merge"
+                save()
+
+            parallel.implement(work, opts, remaining[:width], brief, stop, completed)
             state.setdefault("waves", []).append([state["cursor"] + 1, width])
             state["cursor"] += width
             state.update(review=[], issues=[], test=None)

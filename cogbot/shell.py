@@ -183,7 +183,7 @@ class Session:
         if repairing or getattr(opts, "issue", False):
             tools.guard_tests = tuple(opts.test or ("<no-command>",))
             tools.restrict()
-        output = Display()
+        output = getattr(opts, "display", None) or Display()
         opts.emit = None if getattr(opts, "no_stream", False) else output
         start = time.monotonic()
         print(paint(f"  {opts.provider} / {opts.model}  ·  Ctrl+C to cancel", "2"), flush=True)
@@ -195,12 +195,14 @@ class Session:
             raise
         output.finish(answer)
         pair = [{"role": "user", "content": task}, {"role": "assistant", "content": answer}]
-        if not getattr(opts, "no_save", False):
+        if getattr(opts, "display", None) or not getattr(opts, "no_save", False):
             self.messages = (self.messages + pair)[-64:]
             self.checkpoint()
         if opts.runtime == "portable":
             opts.history.extend(pair)
             self.trim_history()
+        if getattr(opts, "display", None):
+            return
         if tools.test_results:
             snapshot, result = tools.test_results[-1]
             print(f"  Test {result}" + (" (before further edits)" if snapshot != self.work.edits else ""))

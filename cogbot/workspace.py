@@ -223,13 +223,17 @@ class Workspace:
         return "Proposed in memory. Awaiting human review."
 
     def diff(self):
+        for _, lines in self.file_diffs():
+            yield from lines
+
+    def file_diffs(self):
         for name, after in sorted(self.edits.items()):
             before = self.base.get(name, "")
             lines = difflib.unified_diff(
                 before.splitlines(True), after.splitlines(True),
                 "a/" + name if name in self.base else "/dev/null", "b/" + name)
-            for line in lines:
-                yield line if line.endswith("\n") else line + "\n\\ No newline at end of file\n"
+            yield name, [line if line.endswith("\n") else line + "\n\\ No newline at end of file\n"
+                         for line in lines]
 
     def validate(self, name):
         path = checked_path(self.root, name)
