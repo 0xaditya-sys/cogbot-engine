@@ -175,3 +175,23 @@ class Parallel(unittest.TestCase):
         with patch.object(parallel, "editor", side_effect=[{k: v} for k, v in expected.items()]):
             parallel.implement(self.work, self.opts, self.plan, "task", lambda: None)
         self.assertEqual(self.work.edits, expected)
+
+    def test_first_proposal_supplies_call_and_review_sees_expanded_source(self):
+        from cogbot import native, coordinated
+        self.work.base.clear()
+        self.work.base.update({"pricing.py": "def charge(n):\n    return n\n",
+                               "sale.py": "import pricing\ndef invoice(n):\n    return pricing.charge(n)\n"})
+        goal = "Update invoice. The helper triples units. The public wrapper adds one."
+        self.opts.remaining_steps = 1
+        candidate = json.dumps(dict(implementation="return n * 2", caller="result + 1"))
+        check = json.dumps(dict(input="2", expected="6", observed="4",
+                                implementation="return n * 3", caller=""))
+        with patch.object(native, "run_agent", side_effect=[candidate, check]) as model:
+            native.structured(object, Tools(self.work, "code"), self.opts, "", set(),
+                              tuple(self.work.base), task=goal)
+        self.assertEqual(model.call_count, 2)
+        self.assertEqual(model.call_args_list[0].args[4], coordinated.TRANSFORM)
+        self.assertIn("result = pricing.charge(n)", model.call_args_list[1].args[3])
+        self.assertIn("return n * 3", self.work.edits["pricing.py"])
+        self.assertIn("return result + 1", self.work.edits["sale.py"])
+        self.assertEqual(self.work.edits["sale.py"].count("pricing.charge(n)"), 1)

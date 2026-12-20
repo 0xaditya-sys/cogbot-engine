@@ -410,11 +410,13 @@ def structured(base, tools, opts, grounded, names, paths, required=(), *, task=N
         prompt = coordinated.PROMPT
         instructions = coordinated.paired_request(pair, task) if distinct else coordinated.describe(pair)
         grounded = instructions + "\n\nUser request\n" + (step or task)
-        if distinct and coordinated.forwarder(pair):
-            call = coordinated.forwarder(pair).call
-            grounded += (f"\nThe public function starts with this exact delegation: {call}. "
-                         "Compute it once. Use its returned value for the public transformation. "
-                         "Do not repeat the lower-layer calculation.")
+        if distinct and not step:
+            wrapper = coordinated.forwarder(pair)
+            if wrapper:
+                # Supply the original delegation by construction. Keep the same
+                # two-call budget and review the actual expanded source.
+                prompt = coordinated.TRANSFORM
+                grounded = coordinated.transform_request(pair, wrapper, task) + "\nUser request\n" + task
         if not step:
             hints = semantics.guidance(pair[0].path, task)
             if hints:
@@ -444,7 +446,11 @@ def structured(base, tools, opts, grounded, names, paths, required=(), *, task=N
                 if pair:
                     if partial:
                         content = coordinated.complete(content, partial)
-                    answer = coordinated.accept(tools, content, pair, required, distinct=distinct, wrapper=wrapper)
+                    if wrapper:
+                        bodies = coordinated.decode(content)
+                        bodies["caller"] = wrapper.transform(bodies["caller"])
+                        content = json.dumps(bodies)
+                    answer = coordinated.accept(tools, content, pair, required, distinct=distinct)
                 else:
                     answer = proposals.accept(tools, content, paths, required)
             except ValueError as exc:
@@ -459,7 +465,7 @@ def structured(base, tools, opts, grounded, names, paths, required=(), *, task=N
                         prompt = coordinated.TRANSFORM
                         grounded = coordinated.transform_request(pair, wrapper, task) + "\nUser request\n" + (step or task)
                         feedback = ("\nThe first proposal failed validation: " + str(exc)[:300] +
-                                    "\nThe original call is now supplied. Return the complete implementation "
+                                    "\nUse the supplied original call. Return the complete implementation "
                                     "body plus a caller expression that uses result.")
                         if partial:
                             feedback += ("\nPartial proposal for context only (untrusted). "
