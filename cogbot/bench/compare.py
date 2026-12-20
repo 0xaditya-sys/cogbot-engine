@@ -8,7 +8,12 @@ import sys
 import zipfile
 import json
 import stat
-from tickets import CASES, project, grader
+from extension import CASES, NEW
+from tickets import project as render, grader
+
+
+def project(case, fixed=False):
+    return render(case, fixed, cohort=NEW if case in NEW else None)
 
 
 def external(agent, repo, prompt, limit):

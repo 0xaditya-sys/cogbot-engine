@@ -180,9 +180,9 @@ def function(case, api, fixed):
     return f"export function {name}(x{hint}){hint} {{ return {value}; }}\n"
 
 
-def project(case, fixed=False):
+def project(case, fixed=False, *, cohort=None):
     ext = case.ext
-    others = [c for c in CASES if c.ext == ext]
+    others = [c for c in (cohort or CASES) if c.ext == ext]
     result = {}
     for api, stem in enumerate(("core", "api")):
         header = {"py": "import core\n", "mjs": "import * as core from './core.mjs';\n",
