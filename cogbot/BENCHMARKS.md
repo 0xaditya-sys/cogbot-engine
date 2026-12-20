@@ -1,16 +1,29 @@
 # Cogbot 0.13 evaluation
 
-The [fixture validation](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50613587751) checked 100 broken projects and their reference fixes. The [three external clients](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50613695827) and [Cogbot](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50614025433) use the same task, grader and telemetry files. The [scorecard workflow](../.github/workflows/cogbot-scorecard.yml) checks both commits and requires 800 unique records before writing the comparison to this branch. A green job means the runner worked. Check the graded outcomes for model performance.
+The [fixture validation](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50613587751) checked 100 broken projects and their reference fixes. The [three external clients](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50613695827) and [Cogbot](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50614025433) use the same task, grader and telemetry files. The [scorecard workflow](../.github/workflows/cogbot-scorecard.yml) checks both scorecards and requires 800 unique records per comparison. A green job means the runner worked. Check the graded outcomes for model performance.
+
+## Results and candidate selection
+
+[Selected scorecard](bench/SCORECARD-v0.13.md) · [800 graded attempts](bench/results-v0.13.jsonl) · [Other candidate](bench/SCORECARD-v0.13-wrapper.md) · [Other candidate records](bench/results-v0.13-wrapper.jsonl)
+
+| Cogbot editing approach | All 200 | Two-file 100 | Original 100 | Original two-file 40 |
+|---|---:|---:|---:|---:|
+| [Generate both bodies, constrain the retry](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50614025433) | 116 | 53 | 64 | 22 |
+| [Supply the forwarding call on the first attempt](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50633410830) | 105 | 39 | 57 | 12 |
+
+The second candidate supplied the existing delegation up front for simple wrappers. We reran all 200 Cogbot attempts and kept all 600 external records fixed. The branch keeps the original editing strategy, which passed more two-file attempts. The fixed delegation is still available on retry. The first editing run predates the focused planning change for large repositories, which only affects autonomous tasks. No individual attempts were substituted. These tasks informed candidate selection and single-run variation can affect the outcome.
+
+On the original tasks the selected version scored 64/100 overall and 22/40 on two-file attempts. Cogbot 0.12 scored 73/100 and 27/40. The five-minute CPU deadline strongly affected the comparison. Claude Code timed out 110 times, OpenCode 125 and Codex 184. See the paired completions in the scorecard for attempts where both clients exited successfully.
 
 ## Editing comparison
 
 - The [original tasks](bench/tickets.py) are the familiar regression suite. The [second cohort](bench/extension.py) has 50 new tasks frozen before running the clients. No client receives the reference solution or grader. These are small public fixtures in a familiar format. They are unsuitable for estimating success on unseen production repositories.
-- There are 20 tasks per language across Python, JavaScript, TypeScript, Go and Rust. Twenty older tasks and 30 new ones require both an implementation and its public caller to change. Each client gets 100 tasks with Qwen 3.5 9B and another 100 with Gemma 4 E4B. Each task/model combination runs once per client.
+- There are 20 tasks per language across Python, JavaScript, TypeScript, Go and Rust. Twenty older tasks and 30 new ones require both an implementation and its public caller to change. Each client gets 100 tasks with Qwen 3.5 9B and another 100 with Gemma 4 E4B. Each comparison uses one trial per task, model and client. Only Cogbot ran a second time.
 - Client versions are Cogbot 0.13, OpenCode 1.14.48, Codex CLI 0.179.0 and Claude Code 2.1.353. The model IDs are `56671c2ab938` and `dc35e8d9c606`. Ollama uses a 65,536-token context, a 1,536-token generation setting, seed 47 and temperature zero. Individual client protocols, prompts, token accounting and tools differ. GitHub-hosted Ubuntu CPU runners can vary in speed.
 - Each prompt asks for edits only and explicitly forbids tests. The 300-second wall limit includes client startup and inference. A timeout scores zero even if files changed. The [grader](bench/compare.py) separately checks paths, compiles where applicable and exercises both functions in an isolated container. Only successful checks earn credit. The examples do not prove delegation or cover every possible input.
 - Client process tree RSS is sampled approximately every 250 ms. It excludes model serving and the grader, can miss brief spikes and can double-count shared memory. Token counters depend on what each client reports. A missing counter is unknown. Pairwise completion rates favor shorter tasks. Neither the speed nor the accuracy ranking establishes performance on the vendors’ hosted models.
 
-Use `python cogbot/bench/test_matrix.py` to check the cohort split and validator. To reproduce the report after the runs complete, download the trial artifacts into separate folders named for their run IDs under `trials/` and run the following commands.
+Use `python cogbot/bench/test_matrix.py` to check the cohort split and validator. To reproduce both checked-in reports, run `python cogbot/bench/check_v013.py`. To rebuild the final one from GitHub Actions while artifacts are retained, download the trial artifacts into separate folders named for their run IDs under `trials/` and run the following commands.
 
 ```sh
 gh run download 50613695827 --pattern 'trials-*' --dir trials/50613695827
@@ -33,7 +46,7 @@ Separate checks exercise the [two- and three-file scenarios](https://github.com/
 | Click boolean conversion, revised planner | Passed | Failed |
 | Packaging helper and re-export, revised planner | Passed | Passed after a repair |
 
-[Attempt records and diagnostic event types](bench/autonomy-v0.13.jsonl) include the first upstream run. Three attempts ended with incomplete model responses and one reached the time limit. For larger projects with explicitly named files, Cogbot now supplies a bounded excerpt for each requested file and asks for structured plans and edits. The [full four-trial rerun](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50617508845) passed three. The tasks informed that revision, so they are development checks. The change only affects autonomous tasks. Ordinary CLI scores come from the original candidate.
+[Attempt records and diagnostic event types](bench/autonomy-v0.13.jsonl) include the first upstream run. Three attempts ended with incomplete model responses and one reached the time limit. For larger projects with explicitly named files, Cogbot now supplies a bounded excerpt for each requested file and asks for structured plans and edits. The [full four-trial rerun](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50617508845) passed three. The tasks informed that revision, so they are development checks. The change only affects autonomous tasks. The editing comparison runs separately from these autonomous checks.
 
 Two [extra OpenCode diagnostics](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50617509040) per model used the same client and budget on Go task IDs 30 and 34. Gemma emitted text with no tool events or changed files. Qwen reached the time limit. These four traces do not establish why the client stopped on other tasks.
 
