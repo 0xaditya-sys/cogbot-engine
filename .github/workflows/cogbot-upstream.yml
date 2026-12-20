@@ -1,8 +1,5 @@
 name: Cogbot upstream autonomy
 on:
-  push:
-    branches: [cogbot-v0.13]
-    paths: [".github/workflows/cogbot-upstream.yml"]
   workflow_dispatch:
 permissions:
   contents: read

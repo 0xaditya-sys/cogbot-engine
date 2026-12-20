@@ -1,9 +1,12 @@
 name: Cogbot benchmark
 on:
-  push:
-    branches: [cogbot-v0.13]
-    paths: [".github/workflows/cogbot-bench.yml"]
   workflow_dispatch:
+    inputs:
+      clients:
+        description: Run all clients or just Cogbot
+        type: choice
+        default: all
+        options: [all, cogbot]
 permissions:
   contents: read
 jobs:
@@ -15,7 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         first: [0, 10, 20, 30, 40, 50, 60, 70, 80, 90]
-        client: [cogbot]
+        client: ${{ fromJSON(inputs.clients == 'cogbot' && '["cogbot"]' || '["cogbot","opencode","codex","claude"]') }}
         weights: ['qwen3.5:9b', 'gemma4:e4b']
     env:
       WEIGHTS: ${{ matrix.weights }}
