@@ -22,9 +22,21 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/runtime" --no-audit --no-fund electron@44.13.3
           "$RUNNER_TEMP/runtime/node_modules/.bin/install-electron"
           ln -s "$RUNNER_TEMP/runtime/node_modules" cogbot/desktop_app/node_modules
-          # Reuse the runner's installed Chromium sandbox helper without elevating npm files.
-          test -u /opt/google/chrome/chrome-sandbox
-          ln -sf /opt/google/chrome/chrome-sandbox "$RUNNER_TEMP/runtime/node_modules/electron/dist/chrome-sandbox"
+          # Allow only the test runtime to construct Chromium's user namespace sandbox.
+          # Ubuntu restricts this for binaries outside installed desktop application paths.
+          if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ]; then
+            binary="$(realpath "$RUNNER_TEMP/runtime/node_modules/electron/dist/electron")"
+            profile="$RUNNER_TEMP/cogbot-electron.apparmor"
+            cat > "$profile" <<EOF
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile cogbot-electron "$binary" flags=(unconfined) {
+            userns,
+          }
+          EOF
+            sudo apparmor_parser -a "$profile"
+            trap 'sudo apparmor_parser -R "$profile"' EXIT
+          fi
           xvfb-run -a python -I cogbot/tests/desktop_smoke.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
