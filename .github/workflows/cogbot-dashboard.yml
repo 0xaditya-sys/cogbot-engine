@@ -20,6 +20,7 @@ jobs:
       - name: Connect the CLI to an isolated Electron window
         run: |
           npm install --prefix "$RUNNER_TEMP/runtime" --no-audit --no-fund electron@44.13.3
+          "$RUNNER_TEMP/runtime/node_modules/.bin/install-electron"
           ln -s "$RUNNER_TEMP/runtime/node_modules" cogbot/desktop_app/node_modules
           xvfb-run -a python -I cogbot/tests/desktop_smoke.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

@@ -3,6 +3,13 @@ const $ = id => document.getElementById(id);
 const esc = value => String(value ?? "").replace(/[&<>"']/g, ch =>
   ({"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"})[ch]);
 const icons = {
+  forward:"M4 12h16m-7-7 7 7-7 7",
+  check:"m4 12 5 5 11-11", thread:"M20 15a3 3 0 0 1-3 3H9l-5 4V6a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3z",
+  compose:"M12 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-6M18 3a2 2 0 0 1 3 3l-10 10-4 1 1-4z",
+  addFolder:"M10 19H5a2 2 0 0 1-2-2V6q0-2 2-2h5l2 3h7q2 0 2 2v2M17 13v8m-4-4h8",
+  filter:"M3 6h18M6 12h12M9 18h6",commit:"M2 12h5m10 0h5M7 12a5 5 0 1 1 10 0 5 5 0 0 1-10 0",
+  files:"M8 16V3h8l4 4v9zM8 8H4v13h12v-5M15 3v5h5",local:"M3 5h18v12H3zM8 21h8m-4-4v4",
+  shield:"M12 2 4 5v6c0 5 3 8 8 11 5-3 8-6 8-11V5zM9 12l2 2 4-5",
   panel:"M4 4h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V6q0-2 2-2M9 4v16",
   split:"M4 4h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V6q0-2 2-2M15 4v16",
   plus:"M12 5v14M5 12h14", close:"M6 6l12 12M6 18 18 6", back:"M20 12H4m7-7-7 7 7 7",
@@ -34,10 +41,93 @@ const key = location.hash.slice(1) || sessionStorage.getItem("cogbot");
 if (key) sessionStorage.setItem("cogbot",key);
 history.replaceState(null,"","/");
 const mobile = matchMedia("(max-width:800px)");
-document.body.classList.toggle("collapsed",mobile.matches);
+function collapse(value) {
+  document.body.classList.toggle("collapsed",value);
+  $("side").inert=value;
+}
+collapse(mobile.matches);
+mobile.addEventListener("change",e=>collapse(e.matches));
 let state, busy=false, mode="code", tab="", tasks=[], pending="", current="", dirty=false;
 let originalDigest=null, selected=[], toastTimer, pollTimer, lastTasks="", requestNumber=0, runningPrompt="";
 const button = (act,label,cls="outline",data="") => '<button class="'+cls+'" data-act="'+act+'" '+data+'>'+label+'</button>';
+const desktop=window.cogbotDesktop;
+document.body.classList.toggle("standalone",!!desktop);
+document.body.classList.toggle("windows",desktop?.platform==="win32");
+const historyStack=[""];
+let position=0;
+let recentFolders=[],zoomPercent=100;
+function navigate(panel) {
+  if (panel===historyStack[position]) return;
+  historyStack.splice(position+1);
+  historyStack.push(panel);
+  position=historyStack.length-1;
+  navigationButtons();
+}
+function navigationButtons() {
+  document.querySelector("[data-act=prev]").disabled=position===0;
+  document.querySelector("[data-act=next]").disabled=position===historyStack.length-1;
+}
+function move(delta) {
+  if (dirty||busy||position+delta<0||position+delta>=historyStack.length) return;
+  position+=delta;
+  openTab(historyStack[position]);
+  navigationButtons();
+}
+function projectRows() {
+  return recentFolders.map(p=>button("reopen",icon("folder")+'<span class="truncate">'+esc(p.name)+'</span>',"",
+    'data-id="'+esc(p.id)+'" title="'+esc(p.folder)+'"')).join("");
+}
+async function syncProjects() {
+  if (!desktop) return;
+  const prefs=await desktop.recent();
+  recentFolders=prefs.items;
+  zoomPercent=Math.round(prefs.zoom*100);
+  document.body.classList.toggle("pointer",prefs.pointer);
+  $("otherProjects").innerHTML=projectRows();
+}
+async function projects() {
+  await syncProjects();
+  modal("Projects",'<div class="choices">'+button("files",icon("folder")+'<span class="truncate">'+esc(state.project)+'</span>'+icon("check"),"active")+
+    projectRows()+'</div><p>'+esc(state.root)+'</p>',
+    desktop?button("folder","Open folder…","primary"):button("files","Project files","primary"));
+}
+async function zoom(step) {
+  if (!desktop) return;
+  zoomPercent=Math.round(100*await desktop.zoom(step));
+  toast(zoomPercent+"%");
+  if ($("zoomLevel")) $("zoomLevel").textContent=zoomPercent+"%";
+}
+function palette(commands=false) {
+  const actions=[["explore","Explore codebase","compass"],["review","Review code","search"],
+    ["issue","Fix an issue","issue"],["auto","Start autonomous task","auto"],["parallel","Parallel task","layers"],
+    ["quickOpen","Open file","files"],["terminal","Toggle terminal","terminal"],["reviewDiff","Review changes","diff"],
+    ["settings","Settings","settings"]];
+  modal(commands?"Commands":"Search",'<input id="lookup" aria-label="Search workspace" placeholder="Search threads, files and commands" autocomplete="off"><div class="choices" id="results"></div>',"");
+  const lookup=$("lookup");
+  lookup.oninput=()=>{
+    const q=lookup.value.trim().toLowerCase();
+    const matches=str=>str.toLowerCase().includes(q);
+    const threads=state.recent.filter(r=>matches(r.title)).map(r=>
+      button("resume",icon("thread")+'<span class="truncate">'+esc(r.title)+'</span>',"",'data-id="'+esc(r.id)+'"'));
+    const list=actions.filter(([,title])=>matches(title)).map(([act,title,img])=>button(act,icon(img)+title,""));
+    const files=state.files.filter(matches).slice(0,30).map(path=>button("openFile",icon("files")+'<span class="truncate">'+esc(path)+'</span>',"",'data-id="'+esc(path)+'"'));
+    const rows=commands?[...list,...threads,...files]:[...threads,...list,...files];
+    $("results").innerHTML=rows.join("")||"<p>No matching items</p>";
+  };
+  lookup.onkeydown=e=>{
+    if (e.key==="Enter"&&!e.isComposing) {e.preventDefault();$("results").querySelector("button")?.click();}
+  };
+  lookup.oninput();
+  lookup.focus();
+}
+function accessDetails() {
+  modal("Default permissions",'<p>Chat can read project files and propose changes. Only Apply all writes the reviewed files to your project.</p>'+
+    '<h3>Terminal</h3><p>'+esc($("scope").textContent)+'. Each command needs your approval.</p>'+
+    '<h3>Background agents</h3><p>Agents can run the configured Docker tests and collect a proposal. Changes still need your approval.</p>'+
+    '<h3>Model</h3><p>'+esc(state.provider)+(state.providers[state.provider]?' receives prompts, selected files and tool results.':' runs locally.')+'</p>',
+    button("close","Done","primary"));
+}
+
 function toast(message) {
   $("toast").textContent=message;
   $("toast").hidden=false;
@@ -57,7 +147,8 @@ async function api(action,data={}) {
 }
 function connected(ok) {
   document.body.classList.toggle("offline",!ok);
-  $("connection").textContent=ok ? "Local workspace" : "Disconnected";
+  if (!ok) $("notice").textContent="Connection lost. Reopen the workspace.";
+  else if ($("notice").textContent.startsWith("Connection lost")) setMode(mode);
 }
 async function run(action,data={}) {
   if (busy) throw new Error("Wait for the current action to finish.");
@@ -147,7 +238,8 @@ function render() {
   $("repoToggle").title=state.root;
   $("project").title=state.root;
   $("branch").innerHTML=icon("branch")+"<span>"+esc(state.branch||"Local folder")+"</span>";
-  $("version").textContent="v"+state.version;
+  $("threadTitle").textContent=state.messages[0]?.content.split("\n")[0]||"New thread";
+  $("threadTitle").title=$("threadTitle").textContent;
   $("count").textContent=state.edits.length||"";
   $("recent").innerHTML=state.recent.map(r=>button("resume",'<span class="truncate">'+esc(r.title)+'</span><small>'+age(r.time)+'</small>',r.id===state.session?"active":"",
     'data-id="'+esc(r.id)+'" title="'+esc(r.model+" · "+new Date(r.time).toLocaleString())+'"')).join("") ||
@@ -188,7 +280,7 @@ function modal(title,content,buttons) {
   if (!$("dialog").open) $("dialog").showModal();
 }
 function settings() {
-  modal("Model settings",'<p>'+esc(state.runtime)+' runtime · '+(state.private?"Memory only":"Local chat history")+'</p>'+
+  modal("Settings",'<p>Cogbot '+esc(state.version)+' · '+esc(state.runtime)+' runtime · '+(state.private?"Memory only":"Local chat history")+'</p>'+
     '<label for="provider">Provider</label><select id="provider">'+Object.keys(state.providers).map(p=>
     '<option '+(p===state.provider?"selected":"")+'>'+esc(p)+'</option>').join("")+'</select>'+
     '<div id="local"><label for="port">Local port</label><input id="port" type="number" min="1" max="65535"></div>'+
@@ -198,6 +290,16 @@ function settings() {
     '<label for="modelId">Model ID</label><div class="row"><input id="modelId" autocomplete="off" placeholder="Enter a model ID" list="models">'+
     '<datalist id="models"></datalist>'+button("list","Discover")+'</div><p>Changing models starts a new chat.</p>',
     button("ping","Test current")+button("save","Save model","primary"));
+  if (desktop) {
+    $("error").insertAdjacentHTML("beforebegin",'<div class="row zoom"><span>Zoom</span><span class="grow"></span>'+
+      button("smaller","−","outline")+button("resetZoom",zoomPercent+"%","outline",'id="zoomLevel"')+
+      button("larger","+","outline")+'</div><label class="row"><input type="checkbox" id="pointer"> Use pointer cursors</label>');
+    $("pointer").checked=document.body.classList.contains("pointer");
+    $("pointer").onchange=()=>{
+      document.body.classList.toggle("pointer",$("pointer").checked);
+      desktop.pointer($("pointer").checked).catch(error);
+    };
+  }
   $("provider").onchange=()=>{
     const provider=$("provider").value, same=provider===state.provider;
     $("hosted").hidden=!state.providers[provider];
@@ -260,9 +362,10 @@ async function send() {
 }
 function openTab(name) {
   if (dirty && name!==tab) return toast("Stage or revert your editor changes first.");
-  if (mobile.matches) document.body.classList.add("collapsed");
+  if (mobile.matches) collapse(true);
   if (tab===name && name==="files") return;
   if (busy && name==="files") return toast("Wait for the current action to finish.");
+  navigate(name);
   tab=name;
   $("pane").hidden=!tab;
   document.querySelectorAll("[data-tab]").forEach(b=>b.classList.toggle("active",b.dataset.tab===tab));
@@ -439,17 +542,36 @@ async function command() {
   $("command").focus();
 }
 async function action(name,id) {
-  if (name==="toggle") return document.body.classList.toggle("collapsed");
+  if (name==="toggle") {
+    collapse(!document.body.classList.contains("collapsed"));
+    return;
+  }
+  if (desktop) {
+    if (name==="larger"||name==="smaller"||name==="resetZoom") return zoom(({larger:1,smaller:-1,resetZoom:0})[name]);
+    if (name==="folder") { $("dialog").close(); return desktop.openFolder(); }
+    if (name==="reopen") { $("dialog").close(); return desktop.reopen(id); }
+  }
   if (name==="allow"||name==="deny") return answer(name==="allow");
   if (name==="close") return $("dialog").close();
   if (!state) return;
   if (busy && ["read","create","stage","revert","apply","discard","choose"].includes(name))
     return toast("Wait for the current action to finish.");
   switch(name) {
+    case "prev": return move(-1);
+    case "next": return move(1);
+    case "search": return palette();
+    case "commands": return palette(true);
+    case "projects": return projects();
+    case "permissions": return accessDetails();
+    case "openMenu":
+      return modal("Open",'<div class="choices">'+button("quickOpen",icon("files")+"Find a file","")+
+        button("files",icon("folder")+"Project files","")+
+        (desktop?button("folder",icon("addFolder")+"Open folder…",""):"")+button("github",icon("github")+"GitHub","")+'</div>',"");
     case "chat": return openTab("");
     case "files": case "github": return openTab(name);
     case "reviewDiff": return openTab("changes");
     case "new": case "resume":
+      if (busy||dirty) return toast("Finish your current action or stage your edits.");
       await run(name,{id});
       selected=[]; current=""; attachments();
       $("prompt").value="";
@@ -498,6 +620,7 @@ async function action(name,id) {
       if (dirty||busy) return toast("Finish your current action or stage your edits.");
       return pick(true);
     case "openFile":
+      if (dirty||busy) return toast("Finish your current action or stage your edits.");
       $("dialog").close();
       current="";
       openTab("files");
@@ -571,14 +694,36 @@ async function action(name,id) {
 document.addEventListener("click",e=>{
   const b=e.target.closest("button");
   if (!e.target.closest("#menu,#mode")) $("menu").hidden=true;
-  if (b?.dataset.tab && state) openTab(b.dataset.tab);
+  if (b?.closest(".choices")) $("dialog").close();
+  if (b?.dataset.tab && state) openTab(b.dataset.tab===tab?"" : b.dataset.tab);
   if (b?.dataset.act) action(b.dataset.act,b.dataset.id).catch(error);
 });
 document.addEventListener("keydown",e=>{
-  if ($("dialog").open||$("approval").open||e.isComposing) return;
-  if (e.key==="Escape") { $("menu").hidden=true; return; }
+  if (e.isComposing) return;
+  if (desktop && (e.ctrlKey||e.metaKey) && ["+","=","-","0"].includes(e.key)) {
+    e.preventDefault();
+    return zoom(e.key==="0"?0:e.key==="-"?-1:1).catch(error);
+  }
+  if (desktop && e.key==="F11") {e.preventDefault();return desktop.fullscreen();}
+  if ($("dialog").open||$("approval").open) return;
+  if (e.key==="Escape") {
+    if (!$("menu").hidden) $("menu").hidden=true;
+    else if (!$("term").hidden) $("term").hidden=true;
+    else if (tab) openTab("");
+    return;
+  }
+  if (e.target===$("prompt") && !e.ctrlKey && !e.metaKey && !e.isComposing &&
+      ((e.key==="/"&&!e.target.value)||(e.key==="@"&&/(^|\s)$/.test(e.target.value.slice(0,e.target.selectionStart))))) {
+    e.preventDefault();
+    return action(e.key==="@"?"attach":"commands").catch(error);
+  }
   if (e.ctrlKey||e.metaKey) {
-    const act={k:"new",p:"quickOpen",s:"stage",Backquote:"terminal"}[e.code==="Backquote"?e.code:e.key.toLowerCase()];
+    const key=e.key.toLowerCase();
+    if (key==="w" && desktop) {e.preventDefault();return desktop.close();}
+    if (e.target===$("command") && ["k","l"].includes(key)) {e.preventDefault();return action("clear");}
+    const act=e.shiftKey ? {o:"new",g:"reviewDiff",s:"toggle"}[key] :
+      {k:"search",n:"new",p:"quickOpen",s:"stage",o:desktop?"folder":"projects",b:"toggle",j:"terminal",
+       ",":"settings","[":"prev","]":"next",Backquote:"terminal"}[e.code==="Backquote"?"Backquote":key];
     if (act) {e.preventDefault();action(act).catch(error);return;}
   }
   if (e.target===$("command") && ["ArrowUp","ArrowDown"].includes(e.key)) {
@@ -594,28 +739,10 @@ document.addEventListener("keydown",e=>{
 window.addEventListener("beforeunload",e=>{
   if (dirty||busy||state?.edits.length&&!state.saved) {e.preventDefault();e.returnValue=true;}
 });
-function waves() {
-  const canvas=$("waves"), w=canvas.clientWidth,h=canvas.clientHeight;
-  if (!w||!h) return;
-  const scale=Math.min(2,window.devicePixelRatio);
-  canvas.width=w*scale;canvas.height=h*scale;
-  const ctx=canvas.getContext("2d");
-  ctx.scale(scale,scale);
-  ctx.lineWidth=.8;
-  for (let n=0;n<47;n++) {
-    const t=n/46;
-    ctx.strokeStyle="rgba(183,191,207,"+(.045+.13*Math.pow(1-t,2))+")";
-    ctx.beginPath();
-    for (let x=0;x<=w+2;x+=2) {
-      const u=x/w;
-      const y=.52+.55*t+.14*Math.sin(6.5*u-1+3*t)+.14*Math.cos(9*u+2.7-4*t)
-        +.065*Math.sin(13*u+1.6+3*t)+.035*Math.cos(19*u+2*t);
-      ctx.lineTo(x,h*y);
-    }
-    ctx.stroke();
-  }
-}
-new ResizeObserver(waves).observe($("waves"));
 api("state").then(data=>{
-  state=data; mode=data.mode; render(); poll();
+  state=data; mode=data.mode;
+  $("project").insertAdjacentHTML("beforeend",icon("down"));
+  for (const id of ["localProject","permissions","commitMenu","openMenu"]) $(id).insertAdjacentHTML("beforeend",icon("down"));
+  render(); poll(); syncProjects().catch(error);
+  $("prompt").focus();
 }).catch(e=>{connected(false);$("notice").textContent=e.message;});

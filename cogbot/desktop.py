@@ -18,7 +18,7 @@ def command():
     if (runtime / name).is_file():
         return [str(runtime / name), str(source)]
     raise ValueError("Install the Cogbot desktop preview and set COGBOT_DESKTOP_PATH to Cogbot.exe, "
-                     "or run npm install inside cogbot/desktop_app in the checkout. For a browser use cogbot web.")
+                     "or run npm install and npx install-electron inside cogbot/desktop_app in the checkout. For a browser use cogbot web.")
 
 
 def window(url):
