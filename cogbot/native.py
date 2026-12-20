@@ -9,7 +9,7 @@ from copy import copy
 
 from .index import context
 from .focus import ground
-from . import proposals
+from . import proposals, semantics
 from .providers import route
 from .tools import schema
 from .runner import PROMPT_LOCK, run_test
@@ -394,6 +394,10 @@ def structured(base, tools, opts, grounded, names, paths, required=(), *, task=N
         prompt = coordinated.PROMPT
         instructions = coordinated.paired_request(pair, task) if distinct else coordinated.describe(pair)
         grounded = instructions + "\n\nUser request\n" + (step or task)
+        if not step:
+            hints = semantics.guidance(pair[0].path, task)
+            if hints:
+                grounded += "\n" + hints
     emit, prior = getattr(opts, "emit", None), list(getattr(opts, "history", []))
     opts.emit = None  # Never stream unfinished JSON into the terminal.
     initial = tools.work.edits.copy()
@@ -407,9 +411,10 @@ def structured(base, tools, opts, grounded, names, paths, required=(), *, task=N
                 content = run_agent(cls, opts, tools.work, grounded + feedback, prompt, names)
             except IncompleteResponse:
                 opts.history = prior
-                if not slots or attempt or opts.steps < 2:
+                if not (slots or pair) or attempt or opts.steps < 2:
                     raise
-                feedback = ("\nYour prior response did not finish. Use short unique expressions. "
+                feedback = ("\nYour prior response did not finish. Return compact function bodies without explanation."
+                            if pair else "\nYour prior response did not finish. Use short unique expressions. "
                             "Exactly one replacement per listed file. Do not repeat text.")
                 continue
             try:
@@ -443,6 +448,10 @@ def structured(base, tools, opts, grounded, names, paths, required=(), *, task=N
                     "Do not replace unrelated code. Escape control characters as source code. "
                     "Return the complete corrected set, not just a fix to your previous JSON.")
                 continue
+            if (not attempt and pair and not step and initial != tools.work.edits and opts.steps > 1
+                    and getattr(opts, "remaining_steps", 0) > 0):
+                return review_pair(base, tools, opts, task, names, pair, required,
+                                   initial, prior, content, answer, distinct)
             if (not attempt and task and opts.steps > 1 and len(paths) == 1
                     and initial != tools.work.edits and len(json.loads(content)["edits"]) == 1):
                 return review_single(cls, tools, opts, task, names, paths, initial, prior, answer)
@@ -475,4 +484,36 @@ def review_single(cls, tools, opts, task, names, paths, initial, prior, answer):
         return "Staged the proposal and a follow-up correction for review."
     except (ValueError, RuntimeError, OSError):
         tools.work.edits, opts.history = accepted, history
+        return answer + " Secondary check was inconclusive. Verify the diff."
+
+
+def review_pair(base, tools, opts, task, names, pair, required, initial, prior, candidate, answer, distinct):
+    """Use the remaining local pass for a counterexample, never a third call or a test."""
+    from . import coordinated
+    work = tools.work
+    accepted, history = work.edits.copy(), opts.history
+    cls = proposals.constrained(base, [fn.path for fn in pair], coordinated.REVIEW_SCHEMA)
+    try:
+        opts.history = list(prior)
+        prompt = coordinated.review_request(pair, task, candidate)
+        review = run_agent(cls, opts, work, prompt, coordinated.REVIEW_PROMPT, names)
+        replacement = coordinated.correction(review, candidate, distinct)
+        if not replacement:
+            opts.history = history
+            return answer
+        with work.lock:
+            work.edits = initial.copy()
+            try:
+                coordinated.accept(tools, replacement, pair, required, distinct=distinct)
+                if not accepted.keys() <= work.edits.keys() or work.edits == initial:
+                    raise ValueError("Review dropped a proposed file.")
+            except BaseException:
+                work.edits = accepted
+                raise
+        if work.edits == accepted:
+            opts.history = history
+            return answer
+        return "Staged a revised proposal after checking a potential counterexample. Review /diff."
+    except (ValueError, RuntimeError, OSError):
+        work.edits, opts.history = accepted, history
         return answer + " Secondary check was inconclusive. Verify the diff."

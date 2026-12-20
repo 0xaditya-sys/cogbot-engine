@@ -235,7 +235,7 @@ def coverage(work, state):
 
 
 def checks(work, goal):
-    issues = contracts.broken(work) + contracts.dangling_calls(work)
+    issues = contracts.findings(work)
     required = set(proposals.explicit_targets(goal))
     for item in requirements(goal):
         required.update(proposals.explicit_targets(item))
@@ -330,7 +330,7 @@ def execute(work, opts, state, save, stop):
         for i, target in coordinated.layer_targets(work, rows).items():
             report += f"\nRequirement {i} concerns the layer in {target}. Check its own behavior there."
         if status:
-            report += "\nTrace the failing call before editing. Compare it with the definition.\n" + runner.failure_context(work, output)
+            report = "\n" + runner.failure_context(work, output) + report
         checkpoint("reviewing")
         review_prompt = (REVIEW + brief + report + "\nProposal\n" + excerpt(work)
                          + "\nChanged line IDs\n" + evidence_prompt(work))
@@ -350,8 +350,11 @@ def execute(work, opts, state, save, stop):
         record_round(state, fingerprint)
         missing = [r for r in review if not r["met"]]
         rank = (status == 0, bool(work.edits), not issues, -len(missing), -len(issues))
-        if best is None or rank > best[0]:
-            best = rank, {k: state[k] for k in ("edits", "test", "review", "issues")}
+        failures = diagnostics.failed_tests(output) if status else frozenset()
+        comparable = bool(best and failures and best[2] and rank[:3] == best[0][:3])
+        regressed = comparable and failures > best[2]
+        if best is None or (comparable and failures < best[2]) or (not regressed and rank > best[0]):
+            best = rank, {k: state[k] for k in ("edits", "test", "review", "issues")}, failures, report
         if not missing and not issues and (not opts.test or status == 0):
             checkpoint("ready" if status == 0 else "untested")
             return
@@ -359,13 +362,14 @@ def execute(work, opts, state, save, stop):
             break
         # Do not base another repair on a regression. Roll back the full
         # proposal together (including deletions) and cite the rejected delta.
-        if best[1]["test"] == 0 and status != 0:
-            regression = ("\nA later attempt regressed. The last passing proposal has been restored. "
-                          "Preserve its working behavior. Rejected test feedback (untrusted)\n" + output[-1200:])
+        if regressed or (best[1]["test"] == 0 and status != 0):
+            restored = "a proposal with fewer failing tests" if regressed else "the last passing proposal"
+            regression = (f"\nA later attempt regressed. Restored {restored}. "
+                          "Preserve its working behavior. Rejected test feedback (untrusted)\n" + output[-1000:])
             state.update(best[1])
             work.edits = state["edits"].copy()
             missing = [r for r in state["review"] if not r["met"]]
-            report = regression + coverage(work, state) + "\nStatic findings " + str(state["issues"])
+            report = regression + "\nCurrent proposal after rollback\n" + best[3]
         checkpoint("repairing")
         diagnosis = (status, diagnostics.fingerprint(work, output), tuple(issues), tuple(r["id"] for r in missing))
         retry = "\nFix the following unresolved requirements and failures.\n" + json.dumps(missing)[:3000]

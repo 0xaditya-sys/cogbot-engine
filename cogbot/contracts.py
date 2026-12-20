@@ -175,3 +175,8 @@ def dangling_calls(work):
             if len(findings) >= 12:
                 break
         return findings
+
+
+def findings(work):
+    from .semantics import changed_calls
+    return broken(work) + dangling_calls(work) + changed_calls(work)

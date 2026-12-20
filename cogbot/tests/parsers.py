@@ -121,3 +121,46 @@ for ext in ("js", "ts"):
     target, = graph.lookup("calc")
     assert {s.name for s in graph.incoming[target]} == {"show", "show.later"}
 print("Bound return values preserve the caller and nested arrow functions retain their own scope.")
+
+# Verify ordinary typed calls on both sides of a migration using the installed grammars.
+from cogbot import semantics
+for path, caller, before, after, call, fixed in (
+    ("ui/submit.ts", "ui/bar.ts", "n: number", "n: number, rate: number", "commit(4)", "commit(4, 2)"),
+    ("core.go", "api.go", "x int", "x, rate int", "sum(x)", "sum(x, 2)"),
+    ("src/core.rs", "src/lib.rs", "x: i32", "x: i32, rate: i32",
+     "crate::core::amount(x)", "crate::core::amount(x, 2)"),
+):
+    with TemporaryDirectory() as folder:
+        work = Workspace(folder)
+        work.base.update({p: fixtures[p] for p in (path, caller)})
+        work.edits[path] = fixtures[path].replace(before, after)
+        issues = semantics.changed_calls(work)
+        assert len(issues) == 1 and caller in issues[0] and "Expected 2" in issues[0], (path, issues)
+        work.edits[caller] = fixtures[caller].replace(call, fixed)
+        assert not semantics.changed_calls(work), caller
+        work.base[path] = work.edits.pop(path)
+        work.edits[caller] = fixtures[caller] + "\n"
+        assert not semantics.changed_calls(work), "Pre-existing arity problem was reported"
+
+with TemporaryDirectory() as folder:
+    work = Workspace(folder)
+    work.base.update({"amount.ts": "export function cents(n: number, rate?: number): number { return n; }",
+                      "api.ts": 'import * as bill from "./amount"; export function price() {return bill.cents(2)}'})
+    work.edits["api.ts"] = work.base["api.ts"].replace("cents(2)", "cents(2, 3)")
+    assert not semantics.changed_calls(work)
+    work.edits["api.ts"] = work.base["api.ts"].replace("cents(2)", "cents()")
+    assert "Expected 1 to 2" in str(semantics.changed_calls(work))
+    work.edits["api.ts"] = work.base["api.ts"].replace("cents(2)", "cents(...args)")
+    assert not semantics.changed_calls(work)
+
+for ext, header, assign, unused, used in (
+    ("ts", "function f(n: number): number", "const a = lib.f(n);", "return n;", "return a * 2;"),
+    ("js", "function f(n)", "let a = lib.f(n);", "return n;", "return a + 1;"),
+    ("go", "func f(n int) int", "a := cost(n)", "return n", "return a + 1"),
+    ("rs", "pub fn f(n: i32) -> i32", "let a = lib::f(n);", "n", "a + 1"),
+):
+    for value, expected in ((used, True), (unused, False)):
+        source = header + " {\n" + assign + "\n" + value + "\n}"
+        target = assign.split()[-1].split("(")[0]
+        assert semantics.native_flow("api." + ext, source, target) is expected, source
+print("Verified typed calls, migrations, optional and spread arguments, and wrapper result use.")

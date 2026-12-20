@@ -2,6 +2,7 @@
 import json
 import re
 
+from . import contracts
 from .focus import PATH, snippets
 
 INTENT = re.compile(r"^\s*(?:please\s+)?(?:edit|implement|fix|update|refactor|change|replace|rename|add|create|modify|remove|write|correct|extend)\b", re.I)
@@ -203,4 +204,15 @@ def accept_slots(tools, content, paths, required):
                 edits.append(dict(path=path, **entry))
     except (ValueError, RecursionError, TypeError):
         raise ValueError("Supply each path once with exactly two fields, old and new.") from None
-    return accept(tools, json.dumps(dict(edits=edits)), paths, required)
+    with tools.work.lock:
+        before = tools.work.edits.copy()
+        existing = set(contracts.findings(tools.work)) if before else set()
+        try:
+            reply = accept(tools, json.dumps(dict(edits=edits)), paths, required)
+            failures = sorted(set(contracts.findings(tools.work)) - existing)
+            if failures:
+                raise ValueError("Transaction reverted. " + failures[0])
+            return reply
+        except BaseException:
+            tools.work.edits = before
+            raise

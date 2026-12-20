@@ -1,7 +1,7 @@
 name: Cogbot fixtures
 on:
   push:
-    branches: [cogbot-v0.11]
+    branches: [cogbot-v0.12]
     paths: [".github/workflows/cogbot-fixtures.yml"]
   workflow_dispatch:
 permissions:

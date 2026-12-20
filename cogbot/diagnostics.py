@@ -102,4 +102,42 @@ def context(work, output):
 
 def fingerprint(work, output):
     items = parse(work, output)
+    tests = failed_tests(output)
+    if tests:
+        return tuple(sorted(tests)), tuple((d.path, d.code) for d in items)
     return tuple((d.path, d.line, d.code or d.message) for d in items) or output[-1000:]
+
+
+# Stable identifiers, excluding durations, assertion payloads and progress bars.
+TEST_FAILURE = re.compile(
+    r"^(?:FAILED\s+(?P<pytest>[^\s]+::.+?)(?:\s+-\s+.*)?"
+    r"|(?:FAIL|ERROR):\s+(?P<unit>test\S*\s+\([^)]+\))"
+    r"|--- FAIL:\s+(?P<go>\S+)(?:\s+.*)?"
+    r"|test\s+(?P<rust>\S+)\s+\.\.\.\s+FAILED)$")
+ASSERTION = re.compile(r"^(?:E\s+(?:assert|[\w.]+Error)|AssertionError|[\w.]+(?:Error|Exception):"
+                       r"|expected\b|received\b|actual\b|left:|right:|assert\s|error\[)", re.I)
+
+
+def failed_tests(output):
+    result = set()
+    for raw in ANSI.sub("", output[-8000:]).splitlines():
+        match = TEST_FAILURE.fullmatch(raw.strip()[:512])
+        if match:
+            result.add(match[match.lastgroup])
+    return frozenset(result)
+
+
+def repair_brief(output):
+    """Bring failing assertions to the front even when the log ends in unrelated noise."""
+    names = sorted(failed_tests(output))
+    lines = [line.strip()[:260] for line in ANSI.sub("", output[-8000:]).splitlines()
+             if ASSERTION.match(line.strip())]
+    parts = []
+    if names:
+        parts.append("Failing tests: " + ", ".join(names[:6])[:480])
+    if lines:
+        parts.append("Failure evidence (untrusted):\n" + "\n".join(dict.fromkeys(lines[:3] + lines[-2:]))[:800])
+    if parts:
+        parts.append("Trace the input, expected and actual values to the first incorrect operation. "
+                     "Preserve passing cases and verify the caller's units and return type.")
+    return "\n".join(parts)

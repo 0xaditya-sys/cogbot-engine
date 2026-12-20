@@ -118,6 +118,13 @@ def syntax_unit(source, lang):
             fn = node.child_by_field_name("function") or node.child_by_field_name("constructor")
             if fn:
                 unit.calls.append((scope, value(fn).replace("::", ".").replace("?.", "."), node.start_point.row+1))
+        elif kind == "namespace_import" and node.named_children:
+            parent = node.parent
+            while parent and parent.type != "import_statement":
+                parent = parent.parent
+            if parent:
+                spec = value(parent.child_by_field_name("source"))[1:-1]
+                unit.origins[value(node.named_children[0])] = spec.rsplit("/", 1)[-1].split(".")[0]
         elif kind in ("import_specifier", "export_specifier", "use_as_clause"):
             name = value(node.child_by_field_name("name") or node.child_by_field_name("path"))
             alias = value(node.child_by_field_name("alias"))
