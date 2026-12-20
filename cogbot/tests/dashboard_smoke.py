@@ -34,11 +34,18 @@ def exercise(link, repo):
         def click(label):
             p.get_by_role("button", name=label, exact=True).click()
         expect(p.locator("#root")).to_have_text(repo.name)
-        p.screenshot(path="captures/workspace.png")
+        p.screenshot(animations="disabled", path="captures/workspace.png")
         p.keyboard.press("Control+k")
         p.locator("#lookup").fill("two.txt")
         expect(p.locator("#results button")).to_have_count(1)
+        p.keyboard.press("ArrowDown")
+        expect(p.locator("#results button")).to_be_focused()
         p.keyboard.press("Escape")
+        p.get_by_label("Message Cogbot").press("@")
+        p.locator("#filter").fill("one.txt")
+        p.keyboard.press("Enter")
+        expect(p.locator("#attachments")).to_contain_text("one.txt")
+        p.locator("#attachments button").click()
         p.get_by_label("Message Cogbot").press("/")
         click("Explore codebase")
         click("Send (Enter)")
@@ -70,7 +77,7 @@ def exercise(link, repo):
             assert (repo / path).read_text() == "before\n"
         click("Review changes")
         expect(p.locator(".fileDiff")).to_have_count(2)
-        p.screenshot(path="captures/review.png")
+        p.screenshot(animations="disabled", path="captures/review.png")
         click("Apply all")
         click("Apply changes")
         expect(p.locator("#content")).to_contain_text("No proposed changes")
@@ -95,7 +102,7 @@ def exercise(link, repo):
         p.reload()
         expect(p.locator("#root")).to_have_text(repo.name)
         assert p.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        p.screenshot(path="captures/mobile.png")
+        p.screenshot(animations="disabled", path="captures/mobile.png")
         assert not errors, errors
         browser.close()
 

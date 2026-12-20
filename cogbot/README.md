@@ -1,25 +1,36 @@
-# Cogbot v0.14 · Web, Desktop and CLI
+# Cogbot v0.15 preview · Web, Desktop and CLI
 
 ## Open a project
 
-**Windows desktop** — [Download Cogbot-Windows-x64.zip](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.14.0/Cogbot-Windows-x64.zip), extract the entire archive and open `Cogbot.exe` inside the Cogbot folder. Keep `_internal` beside it. Select a project, then choose a model in Settings. This portable edition requires Edge or Chrome, plus a local model server or hosted model credentials. The executable has no Authenticode signature. Verify the ZIP with the [release checksums and GitHub provenance](https://github.com/0xaditya-sys/cogbot-engine/releases/tag/v0.14.0).
+**Windows x64 preview** — Sign in to GitHub and select a successful [preview build](https://github.com/0xaditya-sys/cogbot-engine/actions/workflows/cogbot-dashboard.yml?query=branch%3Acogbot-v0.15). Under Artifacts, download Cogbot-Windows-x64. Extract the entire ZIP into a new directory. Open `Cogbot.exe` and keep the other files and folders beside it. The executable is unsigned. The app bundles Electron and the portable Python engine. Bring a local model server or hosted model credentials. Git and Docker are separate tools for version control and isolated test execution.
 
-**From source** — Python 3.11+ and Git are enough to start the portable dashboard. In a checkout of this branch, replace the example path with your project folder and choose one command.
+Select a project at first launch. Cogbot remembers recent folder paths, zoom and cursor preference in the current Windows profile. Subsequent launches reopen the last available project. Ctrl+O opens another project in its own window. Ctrl+B toggles the sidebar. Ctrl+, opens Settings. Ctrl+Plus and Ctrl+Minus zoom the workspace. Ctrl+0 resets zoom. F11 toggles full screen.
+
+**From source** — Python 3.11+ and Git are sufficient for the web dashboard. For desktop, either set `COGBOT_DESKTOP_PATH` to the absolute path of the preview executable or install Electron in the checkout with Node and npm.
+
+```sh
+cd cogbot/desktop_app
+npm install --workspaces=false
+npx install-electron
+cd ../..
+```
+
+Choose one launch command. Replace the example directory with your project path.
 
 ```sh
 python -I cogbot/start.py web --lite --repo "/path/to/project"
 python -I cogbot/start.py desktop --lite --repo "/path/to/project"
 ```
 
-The browser opens on a random loopback port. Use `--no-open` in web mode to print the URL, or `--listen-port 8160` to pin the dashboard port. Keep the link private. Its fragment grants access to project data and approval actions for this launch. Stop the server with Ctrl+C. Desktop mode opens a dedicated Edge, Chrome, or Chromium window with a temporary profile and stops the local server when that browser process exits. On a Python installation with Tk, `cogbot/Cogbot.pyw` also opens the folder picker.
+Web mode opens the browser on a random loopback port. Use `--no-open` in web mode to print the URL, or `--listen-port 8160` to pin the dashboard port. Keep the link private. Its fragment grants access to project data and approval actions for this launch. Stop the server with Ctrl+C. Desktop mode opens a dedicated Electron window. Closing the window stops its local workspace server.
 
-**Full Hermes** — Install from this branch with `python -I cogbot/install.py`, confirm `cogbot --version` shows 0.14.0, then run `cogbot web`, `cogbot desktop`, or `cogbot` inside your project. The release installers below follow the latest stable tag. For a portable-only installation use `python -I cogbot/install.py --lite` and keep `--lite` on launch commands.
+**Full Hermes** — Install from this branch with `python -I cogbot/install.py`, confirm `cogbot --version` shows 0.15.0-preview.1, then run `cogbot web` or `cogbot` inside your project. For the installed `cogbot desktop` command, set `COGBOT_DESKTOP_PATH` to the absolute path of the preview executable. The release installers below follow the latest stable tag. For a portable-only installation use `python -I cogbot/install.py --lite` and keep `--lite` on launch commands.
 
 ## Dashboard workflow
 
 1. Open **Settings** to choose a provider and discover or enter a model ID. A local provider port overrides its default. Provider and model preferences are shared with the CLI. API keys entered here stay in process memory. Hosted providers receive selected project context and can charge for requests.
-2. Use **Plan** or **Review** for read-only work and **Code** for proposals. Reference project files with the plus button. Enter sends and Shift+Enter adds a line. Ctrl+K starts a new chat. Saved sessions and proposals live locally in plain text. Use `--no-save` for memory-only conversations.
-3. Ctrl+P opens a project file by name. **Files** searches the filtered project snapshot. Use `--include-untracked` for untracked Git files. Ctrl+S stages an editor change in Cogbot's proposal. **Changes** shows every file before you choose Apply all or Discard. Cogbot checks that source files still match their originals. Review unsaved edits before closing or reloading.
+2. Use **Plan** or **Review** for read-only work and **Code** for proposals. Reference project files with the plus button. Enter sends and Shift+Enter adds a line. Ctrl+N starts a new thread. Ctrl+K searches threads, files and actions. Type / in an empty composer for commands and @ to reference a file. Saved sessions and proposals live locally in plain text. Use `--no-save` for memory-only conversations.
+3. Ctrl+P opens a project file by name. **Files** searches the filtered project snapshot. Use `--include-untracked` for untracked Git files. Ctrl+S stages an editor change in Cogbot's proposal. **Review changes** shows every file before you choose Apply all or Discard. Cogbot checks that source files still match their originals. Review unsaved edits before closing or reloading.
 4. **Auto** and **Parallel** launch detached tasks. **Agents** shows checkpoints, editor assignments, review evidence and usage. Cancel takes effect between calls. Collect brings a proposal into chat for review. Background tasks require local session storage and Docker mode. To enable real test runs, install Docker, pull the image, and pass a test command last, for example `cogbot web --test python -m unittest discover`. Without a test command a proposal can remain untested.
 5. Open **Terminal** with Ctrl + backtick. Approve each command after inspecting it. Each command starts in a fresh filtered snapshot including pending edits. Docker defaults to Linux, no network and a 90-second timeout. Commands have no persistent working directory or interactive stdin. The optional `--sandbox host` runs commands with your OS permissions and disables autonomous tasks. Use only with trusted inputs.
 6. **GitHub** previews public issues for model-assisted fixes, links to origin and branch comparisons, and supports local status, branch creation, switching, undo and commit of the latest applied batch. Local Git hooks may run. Pushes and pull request creation remain manual.
@@ -27,7 +38,7 @@ The browser opens on a random loopback port. Use `--no-open` in web mode to prin
 
 ## Validation
 
-Run `python -m unittest discover -s cogbot/tests -v`. With Chrome and Playwright installed, run `python cogbot/tests/dashboard_smoke.py` to exercise the browser against a loopback model and throwaway Git project. On Linux, run `xvfb-run -a python -I cogbot/tests/desktop_smoke.py` to verify that the desktop window loads the authenticated workspace. The Windows build exercises the packaged server and worker separately.
+Run `python -m unittest discover -s cogbot/tests -v`. With Chrome and Playwright installed, run `python cogbot/tests/dashboard_smoke.py` to exercise the browser against a loopback model and throwaway Git project. On Linux, run `xvfb-run -a python -I cogbot/tests/desktop_smoke.py` to verify that the desktop window loads the authenticated workspace. The Windows build extracts a fresh portable copy, checks the bundled server and worker against the loopback model and uses Playwright to launch Cogbot.exe, change appearance settings, stage an edit, review it and discard it.
 
 ## Install on Windows
 

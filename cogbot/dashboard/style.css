@@ -115,7 +115,7 @@ header [data-act=toggle],#shade{display:none}
 #content .outline,dialog .outline{border-radius:8px;background:#222225}
 .primary,.danger{border-radius:9px;padding:7px 13px;font-weight:550;font-size:13px}
 .primary{background:#eee;color:#18181a}
-.primary:hover{background:#fff;color:#000}
+.primary:not(:disabled):hover{background:#fff;color:#000}
 .danger{color:#efa39b}
 .danger:hover{background:#432626}
 input,select{min-width:0;border:1px solid #39393b;background:#1c1c1e;padding:9px 11px;border-radius:9px;width:100%}
@@ -154,6 +154,8 @@ dialog input,dialog select{background:#141416}
 #toast{pointer-events:none;position:fixed;bottom:22px;left:50%;transform:translateX(-50%);border:1px solid #424246;background:#29292c;color:#eee;box-shadow:0 10px 30px #0005;border-radius:12px;padding:12px 20px;max-width:92%;overflow-wrap:anywhere;z-index:6}
 @media(max-width:1150px){#desk:has(#pane:not([hidden])) #chat{display:none}.panehead button:first-child{display:flex}.panehead button:last-child{display:none}}
 #term .row button{flex:none}
+#menu button:focus-visible,.choices button:focus-visible{background:#383838;outline-offset:-2px}
+#contextBar button:hover,.bar button:not(#send):hover,#otherProjects button:hover,#repoToggle:hover{color:white}
 #notice:empty,.actions:empty{display:none}
 #content .box .actions{flex-wrap:wrap}
 #editor:focus{background:#121213}
@@ -164,7 +166,7 @@ dialog input,dialog select{background:#141416}
 #lookup,.zoom{margin-top:16px}
 #pointer{width:auto;accent-color:#fdfdfd}
 dialog label.row{display:flex}
-@keyframes appear{from{opacity:0;transform:translateY(5px) scale(.99)}}
+@keyframes appear{from{opacity:0;transform:translateY(5px)}}
 @keyframes slide{from{opacity:.5;transform:translateX(12px)}}
 #menu,dialog[open],#hero,#term,.message:last-child{animation:appear 160ms var(--ease)}
 #pane{animation:slide 170ms var(--ease)}

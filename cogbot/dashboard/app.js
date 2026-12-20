@@ -114,8 +114,19 @@ function palette(commands=false) {
     const rows=commands?[...list,...threads,...files]:[...threads,...list,...files];
     $("results").innerHTML=rows.join("")||"<p>No matching items</p>";
   };
-  lookup.onkeydown=e=>{
-    if (e.key==="Enter"&&!e.isComposing) {e.preventDefault();$("results").querySelector("button")?.click();}
+  $("dialog").onkeydown=e=>{
+    if (e.isComposing || !lookup.isConnected) return;
+    const rows=Array.from($("results").querySelectorAll("button"));
+    if (!rows.length) return;
+    if (e.key==="Enter" && e.target===lookup) {
+      e.preventDefault();
+      rows[0].click();
+    } else if (e.key==="ArrowDown"||e.key==="ArrowUp") {
+      e.preventDefault();
+      const index=rows.indexOf(document.activeElement);
+      const next=index+(e.key==="ArrowDown"?1:-1);
+      (next===-1||next===rows.length?lookup:rows.at(next<0?-1:next)).focus();
+    }
   };
   lookup.oninput();
   lookup.focus();
@@ -238,7 +249,7 @@ function render() {
   $("repoToggle").title=state.root;
   $("project").title=state.root;
   $("branch").innerHTML=icon("branch")+"<span>"+esc(state.branch||"Local folder")+"</span>";
-  $("threadTitle").textContent=state.messages[0]?.content.split("\n")[0]||"New thread";
+  $("threadTitle").textContent=state.messages[0]?.content.split("\n")[0]||(state.edits.length?"Review changes":"New thread");
   $("threadTitle").title=$("threadTitle").textContent;
   $("count").textContent=state.edits.length||"";
   $("recent").innerHTML=state.recent.map(r=>button("resume",'<span class="truncate">'+esc(r.title)+'</span><small>'+age(r.time)+'</small>',r.id===state.session?"active":"",
@@ -274,6 +285,7 @@ function messages() {
   $("messages").scrollTop=$("messages").scrollHeight;
 }
 function modal(title,content,buttons) {
+  $("dialog").onkeydown=null;
   $("dialog").innerHTML='<div class="row"><h2>'+esc(title)+'</h2><span class="grow"></span>'+
     button("close",icon("close"),"",'aria-label="Close"')+'</div>'+content+
     '<div id="error" role="alert"></div><div class="actions">'+buttons+'</div>';
@@ -635,6 +647,8 @@ async function action(name,id) {
     case "auto": case "parallel":
       setMode(name); return openTab("");
     case "review": case "explore":
+      if (dirty||busy) return toast("Finish your current action or stage your edits.");
+      openTab("");
       setMode(name==="review"?"review":"plan");
       $("prompt").value=name==="review"?"Review this project's code for correctness and missing tests.":"Explain this codebase, its entry points, and how the main modules fit together.";
       return $("prompt").focus();
@@ -699,7 +713,7 @@ document.addEventListener("click",e=>{
   if (b?.dataset.act) action(b.dataset.act,b.dataset.id).catch(error);
 });
 document.addEventListener("keydown",e=>{
-  if (e.isComposing) return;
+  if (e.isComposing||e.defaultPrevented) return;
   if (desktop && (e.ctrlKey||e.metaKey) && ["+","=","-","0"].includes(e.key)) {
     e.preventDefault();
     return zoom(e.key==="0"?0:e.key==="-"?-1:1).catch(error);

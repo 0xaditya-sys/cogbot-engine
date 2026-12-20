@@ -2,13 +2,13 @@
 
 Cogbot is a coding assistant for the browser, desktop and terminal. Plan changes, run parallel coding tasks, and review edits across files before applying them.
 
-**[Download Cogbot for Windows x64](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.14.0/Cogbot-Windows-x64.zip)** · [Dashboard guide](cogbot/README.md#dashboard-workflow) · [Tests](cogbot/tests)
+### Cogbot v0.15 standalone Windows preview
 
-### Cogbot v0.14.0
+[Open the preview builds](https://github.com/0xaditya-sys/cogbot-engine/actions/workflows/cogbot-dashboard.yml?query=branch%3Acogbot-v0.15) · [Desktop guide](cogbot/README.md#open-a-project) · [Tests](cogbot/tests)
 
-Extract the entire ZIP and open **Cogbot.exe** from the Cogbot folder. Select a project, then choose a model in Settings. For the full Hermes runtime, use the stable installer and launch `cogbot web` or `cogbot desktop` in a project.
+Sign in to GitHub and open a successful preview run. Download **Cogbot-Windows-x64** under Artifacts, extract the entire ZIP into its own directory and run **Cogbot.exe**. Choose a project, then configure a local model server or hosted provider in Settings. The portable preview bundles Electron and the Python engine. It runs without Edge or Chrome. This preview is unsigned and build artifacts expire.
 
-![Cogbot workspace](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.14.0/Cogbot-Preview.png)
+The [v0.14.0 stable release](https://github.com/0xaditya-sys/cogbot-engine/releases/tag/v0.14.0) still uses browser app mode. The installer below follows stable.
 
 ### Stable release for PowerShell
 
