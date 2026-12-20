@@ -98,7 +98,11 @@ async function poll() {
     if (json!==lastTasks) {
       tasks=snapshot.tasks;
       lastTasks=json;
-      $("running").textContent=tasks.filter(t=>!t.finished).length || "";
+      const active=tasks.filter(t=>!t.finished);
+      $("running").textContent=active.length || "";
+      $("activity").innerHTML=active.length?'<div class="section">In progress</div>'+active.map(t=>
+        button("monitor",'<i></i><span class="truncate">'+esc(t.goal)+'</span><small>'+esc(t.status)+'</small>',"",
+          'data-id="'+esc(t.id)+'"')).join(""):"";
       if (tab==="agents") agents();
     }
     if (pending && $("stream") && snapshot.stream) {
@@ -128,15 +132,24 @@ async function answer(allow) {
   await api("approve",{id:runningPrompt,allow});
 }
 $("approval").oncancel=e=>{e.preventDefault(); answer(false).catch(error);};
+function age(stamp) {
+  const minutes=Math.floor((Date.now()-stamp)/60000);
+  if (minutes<1) return "now";
+  if (minutes<60) return minutes+"m";
+  if (minutes<1440) return Math.floor(minutes/60)+"h";
+  return Math.floor(minutes/1440)+"d";
+}
 function render() {
   if (!state) return;
   document.title=state.project+" · Cogbot";
   $("root").textContent=state.project;
+  $("repoName").textContent=state.project;
+  $("repoToggle").title=state.root;
   $("project").title=state.root;
   $("branch").innerHTML=icon("branch")+"<span>"+esc(state.branch||"Local folder")+"</span>";
   $("version").textContent="v"+state.version;
   $("count").textContent=state.edits.length||"";
-  $("recent").innerHTML=state.recent.map(r=>button("resume",esc(r.title),r.id===state.session?"active":"",
+  $("recent").innerHTML=state.recent.map(r=>button("resume",'<span class="truncate">'+esc(r.title)+'</span><small>'+age(r.time)+'</small>',r.id===state.session?"active":"",
     'data-id="'+esc(r.id)+'" title="'+esc(r.model+" · "+new Date(r.time).toLocaleString())+'"')).join("") ||
     '<div class="hint">'+(state.private?"Saving disabled":"No chats yet")+'</div>';
   $("model").innerHTML="<span>"+esc(state.model||"Select model")+"</span>"+icon("down");
@@ -204,12 +217,18 @@ function connection() {
 function attachments() {
   $("attachments").innerHTML=selected.map((p,i)=>button("detach",'<span class="truncate">'+esc(p)+'</span>'+icon("close"),"",'data-id="'+i+'"')).join("");
 }
-function pick() {
-  modal("Reference a project file",'<input id="filter" placeholder="Find a file" aria-label="Find a file"><div id="pick"></div>',"");
+function pick(open=false) {
+  modal(open?"Open file":"Reference a project file",'<input id="filter" placeholder="Find a file" aria-label="Find a file"><div id="pick"></div>',"");
   $("filter").oninput=()=>{
     const query=$("filter").value.toLowerCase();
     $("pick").innerHTML=state.files.filter(p=>p.toLowerCase().includes(query)).slice(0,100).map(p=>
-      button("selectFile",esc(p),"",'data-id="'+esc(p)+'"')).join("") || '<p>No matching files</p>';
+      button(open?"openFile":"selectFile",esc(p),"",'data-id="'+esc(p)+'"')).join("") || '<p>No matching files</p>';
+  };
+  $("filter").onkeydown=e=>{
+    if (e.key==="Enter" && !e.isComposing) {
+      e.preventDefault();
+      $("pick").querySelector("button")?.click();
+    }
   };
   $("filter").oninput();
   $("filter").focus();
@@ -246,7 +265,7 @@ function openTab(name) {
   if (busy && name==="files") return toast("Wait for the current action to finish.");
   tab=name;
   $("pane").hidden=!tab;
-  document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("active",b.dataset.tab===tab));
+  document.querySelectorAll("[data-tab]").forEach(b=>b.classList.toggle("active",b.dataset.tab===tab));
   if (!tab) return $("prompt").focus();
   $("title").textContent=({files:"Project files",agents:"Agents",changes:"Review changes",github:"GitHub",usage:"Usage"})[tab];
   $("content").innerHTML="";
@@ -353,7 +372,7 @@ function agents() {
     '<p>'+(state.private?"Restart without --no-save to run background tasks.":"Tasks run independently of this chat. Collect a finished proposal to review it.")+'</p>'+
     (tasks.map(t=>{
       const id='data-id="'+esc(t.id)+'"';
-      return '<article class="box"><div class="row"><i></i><b>'+esc(t.status)+'</b><small>'+esc(t.parallel?"Parallel":"Auto")+
+      return '<article class="box" data-job="'+esc(t.id)+'"><div class="row"><i></i><b>'+esc(t.status)+'</b><small>'+esc(t.parallel?"Parallel":"Auto")+
         ' · '+esc(t.step)+' / '+esc(t.total)+' steps · '+esc(t.files)+' files</small></div><p>'+esc(t.goal)+'</p>'+
         t.workers.map((w,i)=>'<div class="worker"><b>Editor '+(i+1)+' · '+esc(w.status)+'</b><br>'+esc(w.action)+
           '<br><small>'+esc(w.files.join(", "))+'</small></div>').join("")+
@@ -453,6 +472,27 @@ async function action(name,id) {
       $("menu").hidden=!$("menu").hidden;
       return;
     case "choose": setMode(id); return $("prompt").focus();
+    case "threads":
+      $("recent").hidden=!$("recent").hidden;
+      $("repoToggle").setAttribute("aria-expanded",String(!$("recent").hidden));
+      return;
+    case "monitor": {
+      openTab("agents");
+      const target=Array.from($("content").querySelectorAll("[data-job]")).find(el=>el.dataset.job===id);
+      if (target) {
+        target.querySelector("details").open=true;
+        target.scrollIntoView({block:"nearest"});
+      }
+      return;
+    }
+    case "quickOpen":
+      if (dirty||busy) return toast("Finish your current action or stage your edits.");
+      return pick(true);
+    case "openFile":
+      $("dialog").close();
+      current="";
+      openTab("files");
+      return read(id);
     case "attach": return pick();
     case "selectFile":
       if (!selected.includes(id)) selected.push(id);
@@ -529,7 +569,7 @@ document.addEventListener("keydown",e=>{
   if ($("dialog").open||$("approval").open||e.isComposing) return;
   if (e.key==="Escape") { $("menu").hidden=true; return; }
   if (e.ctrlKey||e.metaKey) {
-    const act={k:"new",s:"stage",Backquote:"terminal"}[e.code==="Backquote"?e.code:e.key.toLowerCase()];
+    const act={k:"new",p:"quickOpen",s:"stage",Backquote:"terminal"}[e.code==="Backquote"?e.code:e.key.toLowerCase()];
     if (act) {e.preventDefault();action(act).catch(error);return;}
   }
   if (e.target===$("command") && ["ArrowUp","ArrowDown"].includes(e.key)) {

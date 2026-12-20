@@ -13,13 +13,16 @@
   <div class="brand"><img src="/mark.svg" alt="">Cogbot<button data-act="toggle" data-i="panel" title="Toggle sidebar"></button></div>
   <button class="new" data-act="new" data-i="plus">New chat<kbd>Ctrl K</kbd></button>
   <nav id="nav">
-    <button data-tab="files" data-i="folder">Files</button>
     <button data-tab="agents" data-i="layers">Agents<span id="running"></span></button>
     <button data-tab="changes" data-i="diff">Changes<span id="count"></span></button>
     <button data-tab="github" data-i="github">GitHub</button>
   </nav>
-  <div class="section">Recent chats</div>
-  <div id="recent"></div>
+  <div id="threads">
+    <div id="activity"></div>
+    <div class="section">Repository</div>
+    <button id="repoToggle" data-act="threads" aria-controls="recent" aria-expanded="true" data-i="folder"><b id="repoName" class="truncate"></b><span class="grow"></span></button>
+    <div id="recent"></div>
+  </div>
   <div class="foot">
     <button data-tab="usage" data-i="chart">Usage</button>
     <button data-act="settings" data-i="settings">Settings</button>
@@ -33,6 +36,8 @@
     <button data-act="chat" id="project" title="Back to chat" data-i="folder"><b id="root">Workspace</b></button>
     <span class="separator">/</span><button data-tab="github" id="branch" data-i="branch"></button>
     <span class="grow"></span>
+    <button data-act="quickOpen" id="quickOpen" data-i="search" title="Find and open a file">Find file<kbd>Ctrl P</kbd></button>
+    <button data-tab="files" data-i="folder" title="Files"></button>
     <button data-act="terminal" data-i="terminal" title="Terminal (Ctrl + backtick)"></button>
     <button data-tab="changes" data-i="split" title="Review changes"></button>
   </header>
@@ -41,10 +46,10 @@
       <canvas id="waves" aria-hidden="true"></canvas>
       <div id="messages" aria-live="polite"></div>
       <div id="center">
-        <div id="hero"><h1>What are we building?</h1></div>
+        <div id="hero"><img src="/mark.svg" alt=""><h1>What are we building?</h1></div>
         <div id="composer">
           <div id="attachments"></div>
-          <textarea rows="2" id="prompt" placeholder="Ask Cogbot to build, debug, or explore…" aria-label="Message Cogbot"></textarea>
+          <textarea rows="2" id="prompt" placeholder="Describe a task, or ask about your code…" aria-label="Message Cogbot"></textarea>
           <div class="bar">
             <button data-act="attach" data-i="plus" title="Add a project file"></button>
             <button id="mode" data-act="modes" aria-haspopup="true"></button>

@@ -18,6 +18,8 @@ on:
 permissions:
   contents: read
 jobs:
+  desktop:
+    uses: ./.github/workflows/cogbot-dashboard.yml
   build:
     if: github.repository == '0xaditya-sys/cogbot-engine'
     runs-on: ubuntu-latest
@@ -70,7 +72,7 @@ jobs:
           fi
   publish:
     if: github.ref == 'refs/heads/main' && github.repository == '0xaditya-sys/cogbot-engine'
-    needs: [build, verify]
+    needs: [build, verify, desktop]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -83,6 +85,20 @@ jobs:
         with:
           name: package
           path: release-out
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: Cogbot-Windows-x64
+          path: release-out
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: Cogbot-UI
+          path: captures
+      - name: Include the tested Windows application and UI preview
+        run: |
+          cp captures/workspace.png release-out/Cogbot-Preview.png
+          cd release-out
+          unzip -tq Cogbot-Windows-x64.zip
+          sha256sum Cogbot-Windows-x64.zip Cogbot-Preview.png >> SHA256SUMS
       - name: Verify manifest and require a new tag at the main branch tip
         env:
           GH_TOKEN: ${{ github.token }}
@@ -105,8 +121,43 @@ jobs:
           SIGNATURE: ${{ steps.attest.outputs.bundle-path }}
         run: |
           cp "$SIGNATURE" release-out/provenance.jsonl
+          base="https://github.com/$GITHUB_REPOSITORY"
+          cat > notes.md <<EOF
+          **[Download Cogbot for Windows x64]($base/releases/download/$TAG/Cogbot-Windows-x64.zip)**
+
+          Extract the entire ZIP and open **Cogbot.exe** inside the Cogbot folder. Select your project, then choose a local or hosted model in Settings. The portable app uses Edge or Chrome and includes the portable engine. The executable has no Windows Authenticode signature.
+
+          This release adds a shared desktop and web workspace with repository chats, quick file search, live parallel task progress, reviewable multi-file edits, a command terminal and GitHub issue previews.
+
+          For the full Hermes runtime, follow the [installation guide]($base/blob/$TAG/cogbot/README.md). Start the dashboard with **cogbot web** or **cogbot desktop**. SHA256SUMS and GitHub build provenance cover the Windows archive and command-line downloads.
+
+          ![Cogbot workspace]($base/releases/download/$TAG/Cogbot-Preview.png)
+          EOF
           gh release create "$TAG" release-out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
-            --title "Cogbot Engine $TAG" --notes "Fixes a Windows launcher warning when rolling back across version lengths. Includes the full Hermes CLI with reviewable GitHub issue fixes, compiler-guided repair, line-specific verification and cached repository queries. [Installation guide](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/cogbot/README.md) · [Benchmarks](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/cogbot/BENCHMARKS.md). Includes SHA-256 checksums and signed build provenance."
+            --title "Cogbot $TAG · Desktop and Web" --notes-file notes.md
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$TAG"
+  public-desktop:
+    needs: [publish, build]
+    runs-on: windows-latest
+    timeout-minutes: 10
+    env:
+      TAG: ${{ needs.build.outputs.tag }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout: cogbot/tests
+      - name: Verify the anonymous release download and launch the extracted application
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
+          for file in SHA256SUMS Cogbot-Windows-x64.zip; do
+            curl --retry 5 --retry-all-errors -fsSL "$base/$file" -o "$file"
+          done
+          grep '  Cogbot-Windows-x64.zip$' SHA256SUMS | sha256sum -c -
+          python -m zipfile -e Cogbot-Windows-x64.zip portable
+          python cogbot/tests/dashboard_smoke.py portable/Cogbot/Cogbot.exe
   public-install:
     needs: [publish, build]
     runs-on: ${{ matrix.os }}

@@ -13,7 +13,7 @@ svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.65;strok
 b,strong{font-weight:550}
 small,.hint,.section,kbd{font-size:12px;color:var(--muted)}
 h1,h2,h3,p{margin:0}
-h1{font-size:clamp(32px,3.5vw,50px);font-weight:500;letter-spacing:-.048em;line-height:1.18;text-align:center}
+h1{font-size:clamp(30px,3.1vw,42px);font-weight:500;letter-spacing:-.048em;line-height:1.18;text-align:center}
 h2{font-size:17px;letter-spacing:-.025em;font-weight:550}
 h3{font-size:14px;font-weight:550}
 pre,code,#command,#editor,#lines{font:13px/1.65 var(--mono);tab-size:4}
@@ -21,21 +21,35 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
 .grow{flex:1}
 .row,.bar,header,.brand,.status,#quick{display:flex;align-items:center;gap:8px;min-width:0}
 .wrap{flex-wrap:wrap}
-aside{background:var(--side);width:240px;flex:none;display:flex;flex-direction:column;padding:0 13px 10px;border-right:1px solid #242425}
-.brand{height:68px;font-size:21px;font-weight:600;letter-spacing:-.05em;padding-left:8px;gap:7px}
-.brand img{width:29px}
+aside{background:var(--side);width:246px;flex:none;display:flex;flex-direction:column;padding:0 13px 10px;border-right:1px solid #242425}
+.brand{height:56px;font-size:19px;font-weight:600;letter-spacing:-.05em;padding-left:8px;gap:7px}
+.brand img{width:25px}
 .brand button,.status small,kbd,nav span{margin-left:auto}
 .brand button{color:var(--muted)}
-aside button{width:100%;height:38px;text-align:left;gap:12px;padding:7px 12px;color:#d1d1d4}
+aside button{width:100%;height:35px;text-align:left;gap:12px;padding:7px 12px;color:#d1d1d4}
 aside .brand button,header button,#term button,.panehead button{width:auto;padding:7px}
 aside svg{color:#bdbdc1}
-.new{background:#29292b;color:#fafafa;border:1px solid #353537;margin:8px 0 14px;border-radius:10px;min-height:40px}
+.new{background:#29292b;color:#fafafa;border:1px solid #353537;margin:8px 0 10px;border-radius:9px;min-height:36px}
 .new:hover{background:#323234}
 kbd{font-family:inherit;font-size:11px;border:1px solid #414143;padding:0 5px;border-radius:4px}
 nav span:not(:empty){background:#39393c;min-width:21px;color:white;font-size:12px;border-radius:6px;text-align:center}
 .section{margin:28px 11px 8px;font-weight:550}
-#recent{overflow:auto;flex:1}
-#recent button{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:34px;font-size:13px}
+#threads{overflow:auto;flex:1;min-height:0}
+#recent{margin:0 0 0 20px;padding-left:7px;border-left:1px solid #343437}
+#recent small,#activity small{margin-left:auto;font-size:11px}
+#repoToggle:after{content:"";width:6px;height:6px;border-right:1.5px solid #999;border-bottom:1.5px solid #999;transform:rotate(45deg)}
+#repoToggle[aria-expanded=false]:after{transform:rotate(-45deg)}
+#activity button{font-size:13px}
+#activity i{flex:none}
+#quickOpen{padding:4px 9px;min-height:29px;margin-right:8px;gap:8px;font-size:12px;color:#aaaab0}
+#quickOpen svg{width:15px}
+#quickOpen kbd{border-color:#333336}
+#quickOpen:hover{color:white}
+#hero img{width:39px;margin-bottom:13px}
+#hero{text-align:center}
+@media(max-width:800px){#quickOpen{display:none}header{gap:1px}header button{gap:4px}}
+@media(max-height:600px){#threads{flex-shrink:0;min-height:100px}}
+#recent button{display:flex;gap:6px;padding:6px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:34px;font-size:13px}
 #recent .hint{padding:5px 11px;color:#838389}
 .foot{padding-top:8px}
 .status{border-top:1px solid var(--line);padding:15px 11px 6px;font-size:12px;color:var(--soft);margin-top:10px}
@@ -43,7 +57,7 @@ i{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--g
 .offline i{background:#ef9185}
 main,#chat,#pane,#desk{min-width:0;min-height:0;flex:1;display:flex}
 main,#chat,#pane{flex-direction:column}
-header{height:60px;padding:0 21px;gap:4px;flex:none}
+header{height:54px;padding:0 15px;border-bottom:1px solid #222224;gap:4px;flex:none}
 header button{font-size:13px}
 #project,#branch,#model{min-width:0;max-width:38%}
 #project b,#branch span,#model span,.truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -53,14 +67,14 @@ header button{font-size:13px}
 header [data-act=toggle],.collapsed aside,#shade{display:none}
 .collapsed header [data-act=toggle]{display:flex}
 #chat{position:relative;overflow:hidden;isolation:isolate}
-#waves{position:absolute;pointer-events:none;bottom:0;width:100%;height:33%;z-index:-1;mask-image:linear-gradient(transparent,#000 38%)}
+#waves{position:absolute;pointer-events:none;bottom:0;width:100%;height:26%;opacity:.68;z-index:-1;mask-image:linear-gradient(transparent,#000 38%)}
 #center,#messages{width:100%;padding:0 max(24px,calc((100% - 742px)/2))}
 #center{padding-bottom:22px}
 .empty{justify-content:center}
 .empty #center{padding-bottom:clamp(50px,13vh,165px)}
-#hero{margin-bottom:32px}
+#hero{margin-bottom:27px}
 #chat:not(.empty) :is(#hero,#quick,#waves),.empty #messages{display:none}
-#composer{background:#202022;border:1px solid #3a3a3d;border-radius:23px;padding:16px 14px 13px;box-shadow:0 6px 24px #0002;position:relative}
+#composer{background:#202022;border:1px solid #3a3a3d;border-radius:19px;padding:16px 14px 13px;box-shadow:0 6px 24px #0002;position:relative}
 #composer:focus-within{border-color:#535357}
 #prompt{border:0;outline:0;background:none;resize:none;display:block;padding:3px 7px;width:100%;min-height:66px;max-height:24vh;font-size:16px;line-height:1.55;field-sizing:content}
 ::placeholder{color:#95959b}
@@ -145,6 +159,7 @@ dialog input,dialog select{background:#141416}
 
 #term .row button{flex:none}
 #chat:not(.empty) #center{background:var(--bg)}
+@media(max-width:800px){#project,#branch{max-width:27%}header svg{width:16px}}
 #notice:empty{display:none}
 #content .box .actions{flex-wrap:wrap}
 #model span{max-width:280px}

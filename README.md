@@ -2,11 +2,13 @@
 
 Cogbot is a coding assistant for the browser, desktop and terminal. Plan changes, run parallel coding tasks, and review edits across files before applying them.
 
-**[Start v0.14](cogbot/README.md#open-a-project)** · [Windows builds](https://github.com/0xaditya-sys/cogbot-engine/actions/workflows/cogbot-dashboard.yml?query=branch%3Acogbot-v0.14) · [Dashboard guide](cogbot/README.md#dashboard-workflow) · [Tests](cogbot/tests)
+**[Download Cogbot for Windows x64](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.14.0/Cogbot-Windows-x64.zip)** · [Dashboard guide](cogbot/README.md#dashboard-workflow) · [Tests](cogbot/tests)
 
-### Try the v0.14 development branch
+### Cogbot v0.14.0
 
-From this checkout, run `python -I cogbot/start.py web --lite --repo "/path/to/project"` or replace `web` with `desktop`. Choose your model in Settings. For full Hermes, install with `python -I cogbot/install.py` and use `cogbot web` or `cogbot desktop` in a project.
+Extract the entire ZIP and open **Cogbot.exe** from the Cogbot folder. Select a project, then choose a model in Settings. For the full Hermes runtime, use the stable installer and launch `cogbot web` or `cogbot desktop` in a project.
+
+![Cogbot workspace](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.14.0/Cogbot-Preview.png)
 
 ### Stable release for PowerShell
 

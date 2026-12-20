@@ -3,6 +3,7 @@ on:
   push:
     branches: [cogbot-v0.14]
     paths: ['cogbot/**', '.github/workflows/cogbot-dashboard.yml']
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read
@@ -32,12 +33,20 @@ jobs:
       - name: Package the portable desktop application
         shell: pwsh
         run: |
-          python -m pip install pyinstaller
+          python -m pip install pyinstaller==6.22.3
           Copy-Item cogbot/Cogbot.pyw CogbotMain.py
-          python -m PyInstaller --noconfirm --onedir --console --name Cogbot --add-data "cogbot/dashboard:cogbot/dashboard" CogbotMain.py
-      - run: python cogbot/tests/dashboard_smoke.py dist/Cogbot/Cogbot.exe
+          python -m PyInstaller --noconfirm --onedir --console --name Cogbot --icon cogbot/release/Cogbot.ico --add-data "cogbot/dashboard:cogbot/dashboard" CogbotMain.py
+      - name: Exercise a clean extraction of the Windows release ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m zipfile -c Cogbot-Windows-x64.zip dist/Cogbot
+          python -m zipfile -e Cogbot-Windows-x64.zip extracted
+          python cogbot/tests/dashboard_smoke.py extracted/Cogbot/Cogbot.exe
+          sha256sum Cogbot-Windows-x64.zip
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: Cogbot-Windows-x64
-          path: dist/Cogbot/
-          include-hidden-files: true
+          path: Cogbot-Windows-x64.zip
+          compression-level: 0
+          if-no-files-found: error
