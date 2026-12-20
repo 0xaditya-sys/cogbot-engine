@@ -1,6 +1,8 @@
-# Cogbot 0.10 · Hermes CLI
+# Cogbot 0.12 · Hermes CLI
 
 Start a project conversation by typing `cogbot`. You can plan, ask follow-up questions, propose changes, and inspect a diff without leaving PowerShell. Tools run locally. You decide which model receives prompts and tool results.
+
+For this branch, install from the full checkout with `python -I cogbot/install.py` and confirm `cogbot --version` shows 0.12.0. The release installers below follow the latest stable tag.
 
 ## Install on Windows
 
@@ -102,7 +104,11 @@ A model can propose up to 12 ordered replacements together with `cog_batch`. Cog
 
 For a direct edit to one or two named files, full Hermes with Ollama can request a JSON proposal constrained to those paths. A small snapshot of up to four files can also use structured proposals when the inferred excerpts cover all paths. This fast path needs a matching source excerpt and file-only access or a simple change without a configured test or language server. It keeps raw proposal JSON out of streaming output. A rejected batch can get one correction attempt with validation feedback. A successful single replacement can instead use that second local call to review the proposed source. If review fails or undoes the entire proposal, the first valid change remains available. Start with `--steps 1` to limit the structured path to a single request. Ordinary code-mode conversations can get one file-only follow-up when a direct edit request returns a description or code block without staging a change. It uses the remaining turn budget and may use additional billable tokens with a hosted provider. Use plan or review mode for read-only questions.
 
-For two short top-level functions linked by an unambiguous call, the Ollama path can ask for just the function bodies. Cogbot reconstructs the signatures and checks that the caller still delegates to the implementation. A broken link rolls back the pair. Other scopes keep the general editing tools or exact replacement format. With the installed grammars, proposals that introduce a parse error in previously valid JavaScript, TypeScript, Go or Rust are rejected. Use `/impact` to look for newly broken direct Python imports and incompatible arguments. Static analysis can miss dynamic imports, decorators and indirect calls, or flag harmless changes involving aliases and shadowing.
+### Check a change across functions
+
+Full Hermes with Ollama can edit two short top-level functions together when the call graph identifies a single pair. Cogbot reconstructs their signatures, checks the call and rejects changes that discard a directly forwarded result in a simple sequence of assignments. When a regular editing turn has a model call left, the reviewer can suggest a correction by giving an input and different expected and predicted values. Cogbot checks the replacement against both functions and keeps the first proposal if the correction is invalid. This review uses model predictions. It runs no code and can miss errors. Use `--steps 1` to skip the second pass.
+
+Run `/impact` without arguments to inspect pending changes. Cogbot checks direct Python imports and arguments. With the installed grammars it also checks simple cross-file TypeScript, Go and Rust argument counts, including callers outside the patch. For example, adding a required parameter to `price(amount)` can flag an unchanged `price(amount)` call in checkout. Update both sides and repeat `/impact`. These checks can miss dynamic dispatch, overloads, spreads or re-exports. Aliases and shadowing can also cause false alarms. Use a compiler and tests to establish behavior.
 
 ## Work on a public GitHub issue
 
@@ -277,6 +283,12 @@ Type `/sandbox` to check the exact command. In code mode, type `/fix 2` and conf
 Use `--image NAME` before `--test` to select an already installed Linux image with your dependencies, `/bin/sh` and `tar`. Keep `--test` last. Docker runs with networking disabled, a read-only root, temporary writable storage, no host project mounts, a non-root user and a 90-second command timeout. The filtered snapshot includes pending changes. Dependencies, ignored assets and build outputs may be unavailable. Install a trusted image with all required dependencies in advance. Cogbot never automatically pulls an image or falls back to host execution.
 
 Outside the repair loop, code mode can request individual terminal commands or the predefined test. Each requires `run` approval. **Explicitly choosing `--sandbox host` runs approved commands with your OS permissions and network access** in a temporary copy. The automatic repair loop requires Docker. Browser, MCP, Git and language-server operations have separate host permissions.
+
+### Repair regressions
+
+During `/fix` and `/solve`, a passing test command can still leave a new incompatible call. Cogbot sends those findings into the next repair attempt within the same budget. If a later edit brings back every previously observed failing test and adds more, the loop can restore the earlier proposal and try a different fix. `/auto` also compares failure sets when two candidates have the same test and static-check status. A reduction in failures alone never makes a task ready.
+
+Cogbot recognizes common pytest, unittest, Go and Rust test identifiers in the captured output. Truncated logs, early stops and custom reporters can hide failures. The comparison uses visible names and cannot prove that a test passed. Check the final diff and rerun your full suite.
 
 ### Compiler feedback
 

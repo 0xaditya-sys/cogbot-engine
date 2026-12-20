@@ -94,3 +94,46 @@ print('sandbox ok')"""]
     assert state["status"] == "ready" and state["test"] == 0, state
     assert "x * 2" not in source.read_text()
     print("Autonomous Docker failure, repair, independent review and retest passed.")
+
+
+# A scripted provider makes the regression sequence deterministic. Docker and
+# the repair loop are real. The last turn must see the restored producer.
+with tempfile.TemporaryDirectory() as project:
+    root = Path(project)
+    (root / "fees.py").write_text("def cost(n): return n\n")
+    (root / "cart.py").write_text("import fees\ndef total(n): return fees.cost(n)\n")
+    (root / "test_cart.py").write_text("""import unittest
+import cart, fees
+
+class Bill(unittest.TestCase):
+    def test_cost(self):
+        self.assertEqual(fees.cost(4), 8)
+    def test_total(self):
+        self.assertEqual(cart.total(4), 9)
+""")
+    opts.repo, opts.no_save = root, True
+    opts.test = ["python", "-B", "-m", "unittest", "discover"]
+    chat = Session(opts)
+    chat.refresh()
+    turns = []
+
+    def fix_bill(tools, opts, task):
+        turns.append(task)
+        if len(turns) == 1:
+            update = dict(path="fees.py", old="return n", new="return n * 2")
+        elif len(turns) == 2:
+            update = dict(path="fees.py", old="return n * 2", new="return 0")
+        else:
+            assert "Restored" in task and "test_cost" in task, task
+            assert "return n * 2" in tools.work.edits["fees.py"]
+            update = dict(path="cart.py", old="return fees.cost(n)", new="return fees.cost(n) + 1")
+        assert "Staged" in tools.call("cog_batch", {"edits": [update]})
+        return "Proposed change."
+
+    with patch.object(runner, "authorize") as approval, patch.object(engine, "portable", side_effect=fix_bill), \
+            patch.object(runner, "execute", wraps=runner.execute) as checks:
+        assert runner.repair(chat, "3")
+        assert len(turns) == 3 and checks.call_count == 4 and approval.call_count == 1
+    assert set(chat.work.edits) == {"cart.py", "fees.py"}
+    assert all((root / path).read_text() == content for path, content in chat.work.base.items())
+    print("Docker confirmed repair rollback, a coordinated two-file fix and untouched project sources.")

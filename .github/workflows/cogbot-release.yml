@@ -6,6 +6,7 @@ on:
       - 'cogbot/release/**'
       - 'cogbot/manage.py'
       - 'cogbot/start.py'
+      - 'cogbot/shell.py'
       - 'cogbot/onboarding.py'
       - 'cogbot/__init__.py'
       - '.github/workflows/cogbot-release.yml'

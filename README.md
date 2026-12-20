@@ -16,7 +16,7 @@ Open a project and type `cogbot`. Setup asks for your provider, model, optional 
 
 [Linux and macOS](cogbot/README.md#install-on-linux-macos-or-wsl) · [Benchmark results and limitations](cogbot/BENCHMARKS.md)
 
-**New in 0.10** · Preview a public bug report with `/issue owner/repo#123` in a local checkout. Add `--verify` to test a proposed fix and repair it using an approved Docker command. Cogbot links compiler locations with current source and nearby definitions, reuses unchanged repository indexes and checks requirement evidence against the actual diff. [Read the issue guide](cogbot/README.md#work-on-a-public-github-issue).
+**CLI development branch · 0.12.0** · Cogbot checks whether a wrapper uses the value it receives and flags incompatible calls across files. With a configured Docker test command, `/fix` and `/solve` can restore an earlier proposal after a regression. [Read the guide](cogbot/README.md#check-a-change-across-functions) or [review the benchmark](cogbot/BENCHMARKS.md). The release installer above follows the stable tag. To try 0.12 from this branch, run `python -I cogbot/install.py` in a full checkout and verify with `cogbot --version`.
 
 Type `/auto TASK` to plan a change, coordinate edits across files and check the result against your requirements. Use `/background TASK` to keep working after you close the CLI. Reopen the same project, run `/tasks`, then `/collect ID` and review the diff. Only `/apply` writes the proposal. [See the task guide](cogbot/README.md#autonomous-tasks) for test setup, approvals and limits.
 
