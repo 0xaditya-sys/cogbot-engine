@@ -1,0 +1,75 @@
+name: Cogbot v0.13 scorecard
+on:
+  push:
+    branches: [cogbot-v0.13]
+    paths: ['.github/workflows/cogbot-scorecard.yml']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+env:
+  EXTERNAL: '50613695827'
+  COGBOT: '50614025433'
+jobs:
+  combine:
+    if: github.repository == '0xaditya-sys/cogbot-engine' && github.ref == 'refs/heads/cogbot-v0.13'
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout: cogbot/bench
+      - name: Wait for both exact revisions and collect all shards
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          collect() {
+            local id="$1" sha="$2"
+            local api="repos/$GITHUB_REPOSITORY/actions/runs/$id"
+            local state
+            until state=$(gh api "$api" --jq '[.head_sha,.status,.conclusion] | join(" ")') && [[ "$state" = *" completed "* ]]; do
+              sleep 90
+            done
+            test "$state" = "$sha completed success"
+            gh run download "$id" --repo "$GITHUB_REPOSITORY" --pattern 'trials-*' --dir "$RUNNER_TEMP/trials/$id"
+          }
+          collect "$EXTERNAL" 2191ec68c3f8fba0efb9b1217ed65c4b2781aef7
+          collect "$COGBOT" 5343ff2168b22a7913b27b57713b745e13607372
+      - name: Verify all 800 attempts and summarize completions and resources
+        run: |
+          python cogbot/bench/test_matrix.py
+          python cogbot/bench/v013.py "$RUNNER_TEMP/trials" --cogbot "$COGBOT" --external "$EXTERNAL" | tee SCORECARD-v0.13.md
+          cat SCORECARD-v0.13.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: comparison-v0.13
+          if-no-files-found: error
+          retention-days: 30
+          path: |
+            results-v0.13.jsonl
+            SCORECARD-v0.13.md
+  record:
+    needs: combine
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          sparse-checkout: cogbot/bench
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: comparison-v0.13
+          path: cogbot/bench
+      - name: Record validated results on the candidate branch only
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- cogbot/bench/results-v0.13.jsonl cogbot/bench/SCORECARD-v0.13.md
+          git diff --cached --quiet && exit 0
+          git commit -m 'Record all 800 matched v0.13 CLI trials and coverage counts'
+          git push origin HEAD:refs/heads/cogbot-v0.13

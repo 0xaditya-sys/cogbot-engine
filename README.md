@@ -16,7 +16,7 @@ Open a project and type `cogbot`. Setup asks for your provider, model, optional 
 
 [Linux and macOS](cogbot/README.md#install-on-linux-macos-or-wsl) · [Benchmark results and limitations](cogbot/BENCHMARKS.md)
 
-**CLI development branch · 0.12.0** · Cogbot checks whether a wrapper uses the value it receives and flags incompatible calls across files. With a configured Docker test command, `/fix` and `/solve` can restore an earlier proposal after a regression. [Read the guide](cogbot/README.md#check-a-change-across-functions) or [review the benchmark](cogbot/BENCHMARKS.md). The release installer above follows the stable tag. To try 0.12 from this branch, run `python -I cogbot/install.py` in a full checkout and verify with `cogbot --version`.
+**CLI development branch · 0.13.0** · Use `/parallel TASK` to coordinate up to three independent file editors, then test and review the combined proposal. Cogbot checks Python signatures through re-exports and restores an earlier proposal when a repair swaps one failing test for another. [Read the guide](cogbot/README.md#parallel-editing) or [inspect the evaluation](cogbot/BENCHMARKS.md). The release installer above follows the stable tag. To try 0.13, run `python -I cogbot/install.py` in a full checkout of this branch and check `cogbot --version`.
 
 Type `/auto TASK` to plan a change, coordinate edits across files and check the result against your requirements. Use `/background TASK` to keep working after you close the CLI. Reopen the same project, run `/tasks`, then `/collect ID` and review the diff. Only `/apply` writes the proposal. [See the task guide](cogbot/README.md#autonomous-tasks) for test setup, approvals and limits.
 

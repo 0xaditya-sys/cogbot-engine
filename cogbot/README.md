@@ -1,8 +1,8 @@
-# Cogbot 0.12 · Hermes CLI
+# Cogbot 0.13 · Hermes CLI
 
 Start a project conversation by typing `cogbot`. You can plan, ask follow-up questions, propose changes, and inspect a diff without leaving PowerShell. Tools run locally. You decide which model receives prompts and tool results.
 
-For this branch, install from the full checkout with `python -I cogbot/install.py` and confirm `cogbot --version` shows 0.12.0. The release installers below follow the latest stable tag.
+For this branch, install from the full checkout with `python -I cogbot/install.py` and confirm `cogbot --version` shows 0.13.0. The release installers below follow the latest stable tag.
 
 ## Install on Windows
 
@@ -170,6 +170,21 @@ For a detached local job use `/background` instead of `/auto`. You can exit the 
 - Use `/cancel ID` to request a stop between calls. Use `/continue ID` in the foreground to resume from a completed turn after cancellation, interruption or a provider failure. Approvals expire at the end of the run. A stopped partial proposal can be inspected with `/collect ID`. Collection rechecks the branch, HEAD, readable snapshot, provider, model, runtime, port, project scope, Docker image and test command. Start fresh if the project changed.
 - Tasks are stored as local plain JSON under `~/.cogbot/tasks` by project, up to 4 MiB per task. They include the goal, plan, assessments and full pending file contents. A working session key is passed to the detached worker over a pipe. The checkpoint does not store keys, approvals or raw test logs. Sensitive text can still appear in source or summaries. `--no-save` disables these task commands. `/delete-task ID` removes a stopped task after confirmation. Chat and undo records are separate.
 
+### Parallel editing
+
+Use `/parallel` for independent changes in one project. For example, if these two modules do not depend on each other, try the following.
+
+```text
+/parallel Update invoice.py to reject negative totals. Update labels.py to trim label whitespace.
+/diff
+```
+
+To detach the same job, use `/background --parallel TASK`. Confirm the model and test settings with `auto`. The planner can group related work into a single step. Up to three consecutive steps can run concurrently when they have separate requirements and existing files, with no detected dependency between their targets. Overlapping assignments, new paths, protected inputs and dependent steps run in sequence. Check the actual groups under `/task ID`. Each pair of numbers shows the first step and group size.
+
+The parallel editors use Cogbot’s portable file tools with the selected provider and model. This isolates each editor from the shared Hermes tool registry. Each can read the filtered project and stage changes only to its assigned files. They share the launch’s usage meter. The configured runtime handles planning, sequential steps, final review and repairs. Concurrent requests can increase peak memory and hit provider rate limits. A local server can queue requests internally.
+
+Cogbot checks all worker edits in one batch, including syntax and cross-file compatibility. A failed, empty, cancelled or out-of-scope batch leaves its preceding checkpoint intact. Use `/continue ID` to retry a paused task. The configured tests run on the combined proposal. Dependency analysis can miss dynamic imports, so check the diff and test coverage before applying. Ordinary `/auto` remains sequential. Read-only Hermes investigation remains available separately.
+
 ## Working across sessions
 
 Responses stream as they arrive in both runtimes. Use `cogbot --no-stream` to display complete answers. Some model servers return a single response even when streaming is requested. The default Hermes runtime manages its own provider transport.
@@ -219,6 +234,7 @@ Local providers require a model already running. For hosted models, use the prov
 | /trace [PATH:]SYMBOL | Follow callers, call sites and callees |
 | /impact [PATH], /context TASK | Review pending callers, inspect dependencies or preview selected source |
 | /issue [--verify] URL | Preview a public GitHub issue, propose a local change and optionally test it |
+| /parallel TASK, /background --parallel TASK | Assign independent steps to concurrent file editors |
 | /auto TASK, /background TASK | Plan, implement and check a proposal here or in a detached process |
 | /tasks, /task ID | Show recent tasks or inspect a plan and requirement evidence |
 | /cancel ID, /continue ID | Stop at a checkpoint or resume in the foreground |

@@ -1,3 +1,30 @@
+# Cogbot 0.13 evaluation
+
+The [fixture validation](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50613587751) checked 100 broken projects and their reference fixes. The [three external clients](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50613695827) and [Cogbot](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50614025433) use the same task, grader and telemetry files. The [scorecard workflow](../.github/workflows/cogbot-scorecard.yml) checks both commits and requires 800 unique records before writing the comparison to this branch. A green job means the runner worked. Check the graded outcomes for model performance.
+
+## Editing comparison
+
+- The [original tasks](bench/tickets.py) are the familiar regression suite. The [second cohort](bench/extension.py) has 50 new tasks frozen before running the clients. No client receives the reference solution or grader. These are small public fixtures in a familiar format. They are unsuitable for estimating success on unseen production repositories.
+- There are 20 tasks per language across Python, JavaScript, TypeScript, Go and Rust. Twenty older tasks and 30 new ones require both an implementation and its public caller to change. Each client gets 100 tasks with Qwen 3.5 9B and another 100 with Gemma 4 E4B. Each task/model combination runs once per client.
+- Client versions are Cogbot 0.13, OpenCode 1.14.48, Codex CLI 0.179.0 and Claude Code 2.1.353. The model IDs are `56671c2ab938` and `dc35e8d9c606`. Ollama uses a 65,536-token context, a 1,536-token generation setting, seed 47 and temperature zero. Individual client protocols, prompts, token accounting and tools differ. GitHub-hosted Ubuntu CPU runners can vary in speed.
+- Each prompt asks for edits only and explicitly forbids tests. The 300-second wall limit includes client startup and inference. A timeout scores zero even if files changed. The [grader](bench/compare.py) separately checks paths, compiles where applicable and exercises both functions in an isolated container. Only successful checks earn credit. The examples do not prove delegation or cover every possible input.
+- Client process tree RSS is sampled approximately every 250 ms. It excludes model serving and the grader, can miss brief spikes and can double-count shared memory. Token counters depend on what each client reports. A missing counter is unknown. Pairwise completion rates favor shorter tasks. Neither the speed nor the accuracy ranking establishes performance on the vendors’ hosted models.
+
+Use `python cogbot/bench/test_matrix.py` to check the cohort split and validator. To reproduce the report after the runs complete, download the trial artifacts into separate folders named for their run IDs under `trials/` and run the following commands.
+
+```sh
+gh run download 50613695827 --pattern 'trials-*' --dir trials/50613695827
+gh run download 50614025433 --pattern 'trials-*' --dir trials/50614025433
+python cogbot/bench/v013.py trials --external 50613695827 --cogbot 50614025433
+python cogbot/bench/v013.py results-v0.13.jsonl
+```
+
+## Autonomous verification
+
+Separate checks exercise the [two- and three-file scenarios](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50614025413), [historical Humanize issues](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50614025442) and [upstream Click and Packaging changes](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50614149157). The latter two are maintenance requests against pinned upstream code. Each uses a narrow reproducer and a separate Docker check containing more cases. The historical issues use the issue repair command. Click and Packaging exercise the autonomous planner, verifier and reviewer. Check the held-out results separately from the model's own review. The comparison table excludes these exercises.
+
+---
+
 # Cogbot 0.12 CLI evaluation
 
 December 20, 2026 · [All 300 trials](bench/results-v0.12.jsonl) · [50 tasks](bench/tickets.py) · [Grader](bench/compare.py) · [Reproduce the comparison](bench/comparison.py)
