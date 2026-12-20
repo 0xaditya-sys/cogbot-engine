@@ -25,7 +25,7 @@ def request(self, data):
 
 def launch(args, *a, **kw):
     proc = spawn(args, *a, **kw)
-    if isinstance(args, list) and any(str(x).startswith("--app=") for x in args):
+    if isinstance(args, list) and "--attached-workspace" in args:
         def stop():
             ready.wait(35)
             proc.terminate()

@@ -215,11 +215,17 @@ class Workbench(unittest.TestCase):
         self.assertEqual(result["edits"], paths)
         self.assertEqual(self.a.read_bytes(),b"A = 1\r\n")
 
-    def test_app_window_isolated_profile(self):
-        with patch.object(desktop,"executable",return_value="browser"), patch.object(
+    def test_desktop_uses_private_pipe(self):
+        with patch.object(desktop,"command",return_value=["Cogbot.exe"]), patch.object(
                 desktop.subprocess,"Popen") as launch:
             desktop.window(self.server.url)
-            args, = launch.call_args.args
-            self.assertIn("--app="+self.server.url,args)
-            self.assertIn("--disable-extensions",args)
-            self.assertFalse(Path(launch.call_args.kwargs["cwd"]).exists())
+            self.assertEqual(launch.call_args.args[0], ["Cogbot.exe", "--attached-workspace"])
+            proc = launch.return_value.__enter__.return_value
+            proc.communicate.assert_called_once_with((self.server.url+"\n").encode("ascii"))
+
+    def test_desktop_never_falls_back_to_system_browser(self):
+        with patch.dict(os.environ, COGBOT_DESKTOP_PATH="relative/path"), patch.object(
+                desktop.subprocess,"Popen") as launch:
+            with self.assertRaises(ValueError):
+                desktop.window(self.server.url)
+            launch.assert_not_called()

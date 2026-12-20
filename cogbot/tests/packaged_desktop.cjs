@@ -1,0 +1,50 @@
+// Run the actual extracted Windows app on the CI worker, including its bundled engine.
+const { _electron: electron } = require("playwright");
+const path = require("node:path");
+const fs = require("node:fs");
+const os = require("node:os");
+const assert = require("node:assert/strict");
+
+(async () => {
+  const base=fs.mkdtempSync(path.join(os.tmpdir(),"Cogbot test "));
+  const folder=path.join(base,"Atlas");
+  fs.mkdirSync(folder);
+  fs.writeFileSync(path.join(folder,"sample.py"),"print('hello')\n");
+  fs.mkdirSync("captures",{recursive:true});
+  const executablePath=path.resolve(process.argv[2]);
+  const desktop=await electron.launch({
+    executablePath, args:["--project="+folder,"--user-data-dir="+path.join(base,"profile")],
+    timeout:60000,env:{...process.env,COGBOT_MODEL:"qwen3-coder",COGBOT_PROVIDER:"local"}
+  });
+  try {
+    const page=await desktop.firstWindow({timeout:60000});
+    page.setDefaultTimeout(15000);
+    const errors=[];
+    page.on("pageerror",e=>errors.push(e.message));
+    await page.locator("#root").filter({hasText:"Atlas"}).waitFor();
+    assert.equal(await page.evaluate(()=>typeof require),"undefined");
+    assert.equal(await page.evaluate(()=>window.cogbotDesktop.platform),"win32");
+    assert.equal(await desktop.evaluate(({app})=>app.isPackaged),true);
+    await page.screenshot({path:"captures/windows.png"});
+    await page.keyboard.press("Control+p");
+    await page.locator("#filter").fill("sample");
+    await page.keyboard.press("Enter");
+    await page.locator("#editor").waitFor();
+    assert.equal(await page.locator("#editor").inputValue(),"print('hello')\n");
+    await page.locator("#editor").fill("print('staged')\n");
+    await page.keyboard.press("Control+s");
+    await page.locator("#file .pass").waitFor();
+    assert.equal(fs.readFileSync(path.join(folder,"sample.py"),"utf8"),"print('hello')\n");
+    await page.locator("header [data-tab=changes]").click();
+    await page.locator(".fileDiff").waitFor();
+    await page.screenshot({path:"captures/windows-review.png"});
+    await page.locator("[data-act=discard]").click();
+    await page.locator("[data-act=confirm]").click();
+    await page.locator(".fileDiff").waitFor({state:"detached"});
+    assert.deepEqual(errors,[]);
+    console.log("The extracted Windows desktop app opened Atlas, staged a proposal and discarded it.");
+  } finally {
+    await desktop.close();
+    fs.rmSync(base,{recursive:true,force:true,maxRetries:4});
+  }
+})().catch(e=>{console.error(e.message.replace(/http:\S+/g,"workspace"));process.exitCode=1;});

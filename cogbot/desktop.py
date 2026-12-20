@@ -1,41 +1,33 @@
-"""Dedicated Chromium app window with a per-launch profile and server lifetime."""
+"""Launch the desktop shell without exposing workspace credentials in process arguments."""
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
-import tempfile
 
 
-def executable():
-    candidates = []
-    if os.name == "nt":
-        for key in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"):
-            if os.environ.get(key):
-                candidates.extend(Path(os.environ[key]) / path for path in (
-                    "Microsoft/Edge/Application/msedge.exe", "Google/Chrome/Application/chrome.exe"))
-    elif sys.platform == "darwin":
-        for app in ("Google Chrome", "Microsoft Edge", "Chromium"):
-            candidates.append(Path(f"/Applications/{app}.app/Contents/MacOS/{app}"))
-    else:
-        for name in ("google-chrome", "chromium", "chromium-browser", "microsoft-edge"):
-            if path := shutil.which(name):
-                candidates.append(Path(path))
-    for candidate in candidates:
-        if candidate.is_absolute() and candidate.is_file():
-            return str(candidate)
-    raise ValueError("Install Edge, Chrome or Chromium for desktop mode, or use cogbot web.")
+def command():
+    binary = os.environ.get("COGBOT_DESKTOP_PATH")
+    if binary:
+        path = Path(binary)
+        if not path.is_absolute() or not path.is_file():
+            raise ValueError("COGBOT_DESKTOP_PATH must be the absolute path to the Cogbot desktop executable.")
+        return [str(path)]
+    source = Path(__file__).resolve().parent / "desktop_app"
+    runtime = source / "node_modules" / "electron" / "dist"
+    name = {"win32": "electron.exe", "darwin": "Electron.app/Contents/MacOS/Electron"}.get(sys.platform, "electron")
+    if (runtime / name).is_file():
+        return [str(runtime / name), str(source)]
+    raise ValueError("Install the Cogbot desktop preview and set COGBOT_DESKTOP_PATH to Cogbot.exe, "
+                     "or run npm install inside cogbot/desktop_app in the checkout. For a browser use cogbot web.")
 
 
 def window(url):
-    browser = executable()
-    with tempfile.TemporaryDirectory(prefix="cogbot-desktop-", ignore_cleanup_errors=True) as profile:
-        args = [browser, "--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check",
-                "--disable-extensions", "--disable-background-mode", "--disable-sync",
-                "--class=Cogbot", "--window-size=1380,900", "--app=" + url]
-        with subprocess.Popen(args, cwd=profile, stdin=subprocess.DEVNULL) as process:
-            try:
-                return process.wait()
-            except KeyboardInterrupt:
-                process.terminate()
-                raise
+    args = [*command(), "--attached-workspace"]
+    env = dict(os.environ, COGBOT_PYTHON=sys.executable)
+    with subprocess.Popen(args, cwd=Path(args[0]).parent, stdin=subprocess.PIPE, env=env) as proc:
+        try:
+            proc.communicate((url+"\n").encode("ascii"))
+            return proc.returncode
+        except KeyboardInterrupt:
+            proc.terminate()
+            raise

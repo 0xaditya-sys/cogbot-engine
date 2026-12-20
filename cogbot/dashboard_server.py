@@ -2,6 +2,8 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 import json
+import os
+import sys
 import secrets
 import threading
 import webbrowser
@@ -91,6 +93,12 @@ def serve(opts, desktop):
                 finally:
                     server.shutdown()
             print("Cogbot web · keep this link private · Ctrl+C to stop\n" + server.url, flush=True)
+            if os.environ.get("COGBOT_DESKTOP_CHILD") == "1" and opts.no_open:
+                # The controlling app holds the write end. EOF also cleans up after a crash.
+                def watch_parent():
+                    sys.stdin.buffer.read(1)
+                    server.shutdown()
+                threading.Thread(target=watch_parent, daemon=True).start()
             if not opts.no_open:
                 webbrowser.open(server.url)
             server.serve_forever()

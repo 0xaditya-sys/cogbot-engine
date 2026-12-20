@@ -1,7 +1,7 @@
 name: Cogbot Web and Desktop
 on:
   push:
-    branches: [cogbot-v0.14]
+    branches: [cogbot-v0.15, cogbot-v0.14]
     paths: ['cogbot/**', '.github/workflows/cogbot-dashboard.yml']
   workflow_call:
   workflow_dispatch:
@@ -17,7 +17,11 @@ jobs:
           persist-credentials: false
       - run: python -m pip install playwright==1.55.0
       - run: python cogbot/tests/dashboard_smoke.py
-      - run: xvfb-run -a python -I cogbot/tests/desktop_smoke.py
+      - name: Connect the CLI to an isolated Electron window
+        run: |
+          npm install --prefix "$RUNNER_TEMP/runtime" --no-audit --no-fund electron@44.13.3
+          ln -s "$RUNNER_TEMP/runtime/node_modules" cogbot/desktop_app/node_modules
+          xvfb-run -a python -I cogbot/tests/desktop_smoke.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -30,23 +34,44 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - name: Package the portable desktop application
+      - name: Bundle the portable Python engine
         shell: pwsh
         run: |
           python -m pip install pyinstaller==6.22.3
           Copy-Item cogbot/Cogbot.pyw CogbotMain.py
-          python -m PyInstaller --noconfirm --onedir --console --name Cogbot --icon cogbot/release/Cogbot.ico --add-data "cogbot/dashboard:cogbot/dashboard" CogbotMain.py
-      - name: Exercise a clean extraction of the Windows release ZIP
-        shell: bash
+          python -m PyInstaller --noconfirm --onedir --console --name CogbotEngine --icon cogbot/release/Cogbot.ico --add-data "cogbot/dashboard:cogbot/dashboard" CogbotMain.py
+      - name: Package the standalone Windows app
+        shell: pwsh
         run: |
-          set -euo pipefail
+          $root = $PWD.Path
+          Set-Location $env:RUNNER_TEMP
+          npm install --no-audit --no-fund --prefix desktop-tools @electron/packager@19 playwright@1.55.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & ./desktop-tools/node_modules/.bin/electron-packager.cmd "$root/cogbot/desktop_app" Cogbot --platform=win32 --arch=x64 --electron-version=44.13.3 --icon="$root/cogbot/release/Cogbot.ico" --out="$root/dist" --overwrite --no-prune
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Set-Location $root
+          Move-Item dist/Cogbot-win32-x64 dist/Cogbot
+          Move-Item dist/CogbotEngine dist/Cogbot/resources/engine
+          Copy-Item LICENSE dist/Cogbot/COGBOT-LICENSE.txt
+      - name: Test desktop and engine after extracting to a new directory
+        shell: pwsh
+        run: |
           python -m zipfile -c Cogbot-Windows-x64.zip dist/Cogbot
           python -m zipfile -e Cogbot-Windows-x64.zip extracted
-          python cogbot/tests/dashboard_smoke.py extracted/Cogbot/Cogbot.exe
-          sha256sum Cogbot-Windows-x64.zip
+          python cogbot/tests/dashboard_smoke.py extracted/Cogbot/resources/engine/CogbotEngine.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:NODE_PATH = "$env:RUNNER_TEMP/desktop-tools/node_modules"
+          node cogbot/tests/packaged_desktop.cjs extracted/Cogbot/Cogbot.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-FileHash Cogbot-Windows-x64.zip
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: Windows-screenshots
+          path: captures/*.png
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: Cogbot-Windows-x64
-          path: Cogbot-Windows-x64.zip
-          compression-level: 0
+          path: ${{ github.ref == 'refs/heads/main' && 'Cogbot-Windows-x64.zip' || 'extracted/Cogbot/' }}
+          include-hidden-files: true
           if-no-files-found: error
