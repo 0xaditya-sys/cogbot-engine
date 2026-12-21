@@ -164,7 +164,7 @@ dialog input,dialog select{background:#141416}
 .choices button{display:flex;width:100%;text-align:left;padding:8px}
 .choices button.active svg:last-child{margin-left:auto}
 #lookup,.zoom{margin-top:16px}
-#pointer{width:auto;accent-color:#fdfdfd}
+#pointer,input[id^="opt-"]{width:auto;accent-color:#fdfdfd}
 dialog label.row{display:flex}
 @keyframes appear{from{opacity:0;transform:translateY(5px)}}
 @keyframes slide{from{opacity:.5;transform:translateX(12px)}}

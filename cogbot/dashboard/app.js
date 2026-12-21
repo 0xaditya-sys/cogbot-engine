@@ -229,10 +229,12 @@ async function poll() {
     if (previewActive) desktop.metrics().then(previewMetrics).catch(error);
     const json=JSON.stringify(snapshot.tasks);
     if (json!==lastTasks) {
+      const completed=snapshot.tasks.some(t=>t.finished&&tasks.some(old=>old.id===t.id&&!old.finished));
       tasks=snapshot.tasks;
       lastTasks=json;
       const active=tasks.filter(t=>!t.finished);
       $("running").textContent=active.length || "";
+      if (desktop) desktop.taskState(active.length,completed).catch(error);
       $("activity").innerHTML=active.length?'<div class="section">In progress</div>'+active.map(t=>
         button("monitor",'<i></i><span class="truncate">'+esc(t.goal)+'</span><small>'+esc(t.status)+'</small>',"",
           'data-id="'+esc(t.id)+'"')).join(""):"";
@@ -339,6 +341,25 @@ function settings() {
     $("error").insertAdjacentHTML("beforebegin",'<div class="row zoom"><span>Zoom</span><span class="grow"></span>'+
       button("smaller","−","outline")+button("resetZoom",zoomPercent+"%","outline",'id="zoomLevel"')+
       button("larger","+","outline")+'</div><label class="row"><input type="checkbox" id="pointer"> Use pointer cursors</label>');
+    const pointer=$("pointer");
+    desktop.preferences().then(prefs=>{
+      if (!pointer.isConnected) return;
+      const switches=[["background","Monitor active tasks after closing the window"],["notify","Desktop notifications"]];
+      if(prefs.packaged) switches.push(["automatic","Automatically install stable updates on restart"]);
+      for(const [name,title] of switches) {
+        $("error").insertAdjacentHTML("beforebegin",'<label class="row"><input type="checkbox" id="opt-'+name+'">'+title+'</label>');
+        const field=$("opt-"+name);
+        field.checked=prefs[name];
+        field.onchange=async()=>{
+          await desktop.preferences(name,field.checked);
+          if (name==="automatic" && field.checked) {
+            toast("Checking for stable updates…");
+            toast(await desktop.checkUpdate());
+          }
+        };
+      }
+      if(prefs.updateStatus) $("error").insertAdjacentHTML("beforebegin","<p>"+esc(prefs.updateStatus)+"</p>");
+    }).catch(error);
     $("pointer").checked=document.body.classList.contains("pointer");
     $("pointer").onchange=()=>{
       document.body.classList.toggle("pointer",$("pointer").checked);

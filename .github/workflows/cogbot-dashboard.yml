@@ -17,9 +17,12 @@ jobs:
           persist-credentials: false
       - name: Run the terminal and ACP clients against the CLI
         run: |
+          python -m venv "$RUNNER_TEMP/terminal-env"
+          source "$RUNNER_TEMP/terminal-env/bin/activate"
           python -m pip install pexpect==4.9.0 prompt-toolkit==3.0.52 pygments==2.19.2
           python cogbot/tests/tui_smoke.py
           node cogbot/tests/editor.cjs
+          node --test cogbot/tests/updates.cjs
       - name: Package extension and activate in the VS Code extension host
         run: |
           npm install --prefix "$RUNNER_TEMP/editor" --no-audit --no-fund @vscode/vsce@3.6.0 @vscode/test-electron@2.5.2

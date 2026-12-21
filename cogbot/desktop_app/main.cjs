@@ -1,5 +1,5 @@
 "use strict";
-const {app, BrowserWindow, WebContentsView, Menu, dialog, ipcMain, shell} = require("electron");
+const {app, BrowserWindow, WebContentsView, Menu, Tray, Notification, dialog, ipcMain, shell} = require("electron");
 const {spawn} = require("node:child_process");
 const {createInterface} = require("node:readline");
 const {once} = require("node:events");
@@ -11,7 +11,7 @@ const win32 = process.platform === "win32";
 const windows = new Map();
 const scales = [0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
 const projects = new Map();
-let prefs = {zoom:1, pointer:false, folders:[]};
+let prefs = {zoom:1, pointer:false, folders:[], background:true, notify:true, automatic:false};
 let prefsFile;
 let pending = 0;
 
@@ -21,6 +21,10 @@ function preferences() {
     const saved = JSON.parse(fs.readFileSync(prefsFile,"utf8"));
     if (scales.includes(saved.zoom)) prefs.zoom=saved.zoom;
     prefs.pointer=saved.pointer===true;
+    prefs.background=saved.background!==false;
+    prefs.notify=saved.notify!==false;
+    prefs.automatic=saved.automatic===true;
+    if(typeof saved.next==="string") prefs.next=saved.next;
     if (Array.isArray(saved.folders)) prefs.folders=saved.folders.filter(p=>typeof p==="string" && path.isAbsolute(p)).slice(0,8);
   } catch { /* first launch or interrupted write */ }
   for (const folder of prefs.folders) projects.set(crypto.randomUUID(),folder);
@@ -84,6 +88,8 @@ async function open(folder, attachedURL) {
     if (!fs.statSync(folder).isDirectory()) throw Error("Choose a project folder.");
     for (const current of windows.values()) {
       if (current.folder===folder) {
+        current.hiddenForTasks=false;
+        current.win.show();
         current.win.restore();
         current.win.focus();
         return;
@@ -107,7 +113,8 @@ async function open(folder, attachedURL) {
     const wc=win.webContents;
     const id=wc.id;
     const origin=new URL(engine.url).origin;
-    windows.set(id,{win,folder,origin});
+    windows.set(id,{win,folder,origin,active:0,hiddenForTasks:false});
+    win.on("close",event=>hideUntilDone(event,windows.get(id)));
     win.on("closed",()=>closePreview(windows.get(id)));
     win.on("closed",()=>{windows.delete(id);dispose(child);});
     child?.once("exit",()=>{
@@ -251,12 +258,84 @@ handle("preview:open",async(ctx,address,rect)=>{
   }
 });
 
+let tray, quitting=false, checking=null, updateStatus="";
+const updates=require("./updates.cjs");
+const updateRoot=()=>path.join(app.getPath("userData"),"desktop-versions");
+function notify(ctx, title, body) {
+  if (!prefs.notify || !Notification.isSupported()) return;
+  const notification=new Notification({title,body,silent:true});
+  notification.on("click",()=>{if(!ctx.win.isDestroyed()){ctx.win.show();ctx.win.focus();}});
+  notification.show();
+}
+function monitor(ctx, count, completed) {
+  if(!Number.isInteger(count)||count<0||count>30) throw Error("Invalid task count.");
+  ctx.active=count;
+  if(completed) notify(ctx,"Cogbot task finished","Open Agents to review the result.");
+  if(!count && ctx.hiddenForTasks) {
+    ctx.hiddenForTasks=false;
+    ctx.win.showInactive();
+  }
+}
+function hideUntilDone(event,ctx) {
+  if(quitting||!prefs.background||!ctx.active) return;
+  event.preventDefault();
+  closePreview(ctx);
+  ctx.hiddenForTasks=true;
+  ctx.win.hide();
+  app.getFileIcon(process.execPath).then(image=>{
+    if(quitting||tray||image.isEmpty()) return;
+    tray=new Tray(image);
+    const restore=()=>{for(const c of windows.values()){c.hiddenForTasks=false;c.win.show();}};
+    tray.setToolTip("Cogbot");
+    tray.setContextMenu(Menu.buildFromTemplate([{label:"Show Cogbot",click:restore},{label:"Quit",click:()=>app.quit()}]));
+    tray.on("click",restore);
+  }).catch(()=>{});
+}
+function checkUpdate(ctx){
+  if(!app.isPackaged || process.env.COGBOT_NO_UPDATE_CHECK) return Promise.resolve("Updates disabled for this launch.");
+  if(checking) return checking;
+  updateStatus="Checking GitHub…";
+  checking=updates.check(updateRoot(),app.getVersion()).then(version=>{
+    if(version){
+      prefs.next=version;
+      remember();
+      notify(ctx,"Cogbot update ready","Restart to open the new version.");
+    }
+    return updateStatus=version?"Version "+version+" is ready. Restart Cogbot.":"Up to date.";
+  }).catch(()=>updateStatus="Update unavailable. Your current installation is unchanged.")
+    .finally(()=>{checking=null;});
+  return checking;
+}
+handle("tasks:state",(ctx,count,done)=>monitor(ctx,count,done===true));
+handle("desktop:settings",(_,key,value)=>{
+  if(["notify","background","automatic"].includes(key)&&typeof value==="boolean"){
+    prefs[key]=value;
+    remember();
+  }
+  return {notify:prefs.notify,background:prefs.background,automatic:prefs.automatic,packaged:app.isPackaged,updateStatus};
+});
+handle("desktop:check",ctx=>checkUpdate(ctx));
+app.on("before-quit",()=>{quitting=true;});
+app.on("activate",()=>{for(const c of windows.values()) c.win.show();});
+
 app.setName("Cogbot");
 if (win32) app.setAppUserModelId("com.cogbot.desktop");
 app.on("window-all-closed",()=>{if (!pending) app.quit();});
 app.whenReady().then(async()=>{
   Menu.setApplicationMenu(null);
   preferences();
+  const standalone=app.isPackaged && !process.argv.includes("--attached-workspace") && !process.env.COGBOT_NO_UPDATE_CHECK;
+  if(standalone && prefs.automatic && prefs.next) {
+    const exe=updates.installed(updateRoot(),prefs.next,app.getVersion());
+    if(exe) {
+      const child=spawn(exe,process.argv.filter(a=>a.startsWith("--project=")),{detached:true,stdio:"ignore"});
+      const started=await new Promise(resolve=>{
+        child.once("spawn",()=>resolve(true));
+        child.once("error",()=>resolve(false));
+      });
+      if(started){child.unref();return app.quit();}
+    }
+  }
   if (process.argv.includes("--attached-workspace")) {
     const input=createInterface({input:process.stdin});
     const [line]=await once(input,"line");
@@ -270,6 +349,7 @@ app.whenReady().then(async()=>{
     else await choose();
   }
   if (!windows.size) app.quit();
+  else if(standalone && prefs.automatic) checkUpdate(windows.values().next().value);
 }).catch(e=>{
   // Never put a URL bearing a credential in a native error dialog.
   dialog.showErrorBox("Could not open Cogbot",String(e.message).replace(/http:\S+/g,"the local workspace"));

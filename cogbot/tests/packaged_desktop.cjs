@@ -38,9 +38,17 @@ const assert = require("node:assert/strict");
     await page.waitForFunction(()=>!document.querySelector("#side").inert);
     await page.keyboard.press("Control+,");
     await page.locator("#pointer").check();
+    await page.locator("#opt-notify").uncheck();
+    await page.waitForFunction(async()=>!(await window.cogbotDesktop.preferences()).notify);
+    assert.equal(await page.evaluate(async()=>(await window.cogbotDesktop.preferences()).automatic),false);
     await page.waitForFunction(async()=> (await window.cogbotDesktop.recent()).pointer);
     await page.keyboard.press("Escape");
     assert.equal(await page.locator("#send").evaluate(el=>getComputedStyle(el).cursor),"pointer");
+    await page.evaluate(()=>window.cogbotDesktop.taskState(1,false));
+    await desktop.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].close());
+    assert.equal(await desktop.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].isVisible()),false);
+    await page.evaluate(()=>window.cogbotDesktop.taskState(0,true));
+    assert.equal(await desktop.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].isVisible()),true);
     const server=require("node:http").createServer((req,res)=>{
       res.setHeader("Content-Type","text/html");
       res.end("<title>Testing</title><h1>Local preview</h1><script>console.error('sample error')</script>");
