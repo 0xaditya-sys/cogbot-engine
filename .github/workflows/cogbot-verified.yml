@@ -39,7 +39,7 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: cogbot
-      - run: python -m pip install swebench
+      - run: python -m pip install swebench==4.1.0
       - name: Verify the Docker grader with one upstream reference patch, without an agent
         run: |
           python - <<'PY'
