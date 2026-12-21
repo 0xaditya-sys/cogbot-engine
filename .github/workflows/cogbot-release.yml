@@ -4,6 +4,12 @@ on:
     branches: [main, cogbot-v0.17, cogbot-v0.16, cogbot-v0.15, cogbot-v0.13, cogbot-v0.13-validation]
     paths:
       - 'cogbot/release/**'
+      - 'cogbot/vscode/**'
+      - 'cogbot/desktop_app/updates.cjs'
+      - 'cogbot/tui.py'
+      - 'cogbot/acp.py'
+      - 'cogbot/media.py'
+      - 'cogbot/activity.py'
       - 'cogbot/desktop_app/**'
       - 'cogbot/dashboard_api.py'
       - 'cogbot/terminal.py'
@@ -99,12 +105,27 @@ jobs:
         with:
           name: Cogbot-UI
           path: captures
-      - name: Include the tested Windows application and UI preview
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: Cogbot-Linux-x64.tar.gz
+          path: release-out
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: Cogbot-macOS-arm64.zip
+          path: release-out
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: Cogbot-VSCode
+          path: release-out
+      - name: Verify desktop and editor archives and include them in the manifest
         run: |
           cp captures/workspace.png release-out/Cogbot-Preview.png
           cd release-out
           unzip -tq Cogbot-Windows-x64.zip
-          sha256sum Cogbot-Windows-x64.zip Cogbot-Preview.png >> SHA256SUMS
+          unzip -tq Cogbot-macOS-arm64.zip
+          tar -tzf Cogbot-Linux-x64.tar.gz >/dev/null
+          unzip -tq Cogbot.vsix
+          sha256sum Cogbot-Windows-x64.zip Cogbot-Linux-x64.tar.gz Cogbot-macOS-arm64.zip Cogbot.vsix Cogbot-Preview.png >> SHA256SUMS
       - name: Verify manifest and require a new tag at the main branch tip
         env:
           GH_TOKEN: ${{ github.token }}
@@ -129,20 +150,18 @@ jobs:
           cp "$SIGNATURE" release-out/provenance.jsonl
           base="https://github.com/$GITHUB_REPOSITORY"
           cat > notes.md <<EOF
-          **[Download Cogbot for Windows x64]($base/releases/download/$TAG/Cogbot-Windows-x64.zip)**
+          **[Windows x64]($base/releases/download/$TAG/Cogbot-Windows-x64.zip)** · **[Linux x64]($base/releases/download/$TAG/Cogbot-Linux-x64.tar.gz)** · **[macOS Apple Silicon]($base/releases/download/$TAG/Cogbot-macOS-arm64.zip)** · **[VS Code extension]($base/releases/download/$TAG/Cogbot.vsix)**
 
-          Extract the entire ZIP and open **Cogbot.exe** inside the Cogbot folder. Select your project, then choose a local or hosted model in Settings. The standalone app includes its own Electron window and portable engine. No browser installation is required. The executable has no Windows Authenticode signature.
+          Extract the full desktop archive into its own folder. Launch Cogbot.exe on Windows, Cogbot on Linux or Cogbot.app on macOS. The Windows app is unsigned. The Mac build is ad hoc signed and has no Apple notarization. SHA256SUMS and GitHub build provenance cover all downloads.
 
-          Autonomous tasks can now use an independent reviewer model, run baseline and intermediate checks, replan repairs and report newly observed failures. Review moves, deletions and import updates as one batch. Recover an interrupted apply from Review changes. The engine adds persistent syntax caching, checks for changed HTTP routes and Python call types, and detection of common project test suites.
+          This release adds split review, reversible hunk selection, saved thread forks, message search, an execution timeline, image and text drops, terminal emulation and desktop background notifications. Automatic updates are opt-in under Settings.
 
-          Configure a model in Settings. For verified tasks, install Docker with a Linux image containing your dependencies, then enter a command under Agents → Configure tests. GitHub draft PRs and check monitoring require an authenticated GitHub CLI. Review changes before applying them.
-
-          For the full Hermes runtime, follow the [installation guide]($base/blob/$TAG/cogbot/README.md). Start the dashboard with **cogbot web** or **cogbot desktop**. SHA256SUMS and GitHub build provenance cover the Windows archive and command-line downloads.
+          Use **cogbot tui** for the full-screen terminal or **cogbot acp** for compatible editors. Install the CLI and run **cogbot setup** before using the VSIX. All proposed file writes require approval. See the [guide]($base/blob/$TAG/cogbot/README.md) for platform limits, supported model connections and Docker setup.
 
           ![Cogbot workspace]($base/releases/download/$TAG/Cogbot-Preview.png)
           EOF
           gh release create "$TAG" release-out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
-            --title "Cogbot $TAG · Autonomous verification and multi-file refactoring" --notes-file notes.md
+            --title "Cogbot $TAG · Desktop, terminal and editor workflows" --notes-file notes.md
           test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$TAG"
   public-desktop:
     needs: [publish, build]
@@ -210,12 +229,32 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          irm https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.15.0/install.ps1 | iex
-          if ((cogbot version) -ne 'Cogbot 0.15.0') { throw 'Missing previous version' }
+          irm https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.16.0/install.ps1 | iex
+          if ((cogbot version) -ne 'Cogbot 0.16.0') { throw 'Missing previous version' }
           cogbot update
           if ($LASTEXITCODE -ne 0 -or (cogbot version) -ne "Cogbot $($env:EXPECTED.Substring(1))") { throw 'Update failed' }
           $rollback = & cogbot rollback 2>&1
           $status = $LASTEXITCODE
           $rollback | Write-Host
           if ($status -ne 0 -or ($rollback -join " ") -match "not recognized") { throw 'Rollback command failed' }
-          if ((cogbot version) -ne 'Cogbot 0.15.0') { throw 'Rollback failed' }
+          if ((cogbot version) -ne 'Cogbot 0.16.0') { throw 'Rollback failed' }
+  public-archives:
+    needs: [publish, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TAG: ${{ needs.build.outputs.tag }}
+    steps:
+      - name: Check public Linux, macOS and VSIX assets
+        run: |
+          set -euo pipefail
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
+          curl --retry 5 --retry-all-errors -fsSL "$base/SHA256SUMS" -o SHA256SUMS
+          for name in Cogbot-Linux-x64.tar.gz Cogbot-macOS-arm64.zip Cogbot.vsix; do
+            curl --retry 5 --retry-all-errors -fsSL "$base/$name" -o "$name"
+            awk -v name="$name" '$2 == name' SHA256SUMS | sha256sum -c -
+          done
+          unzip -tq Cogbot-macOS-arm64.zip
+          unzip -tq Cogbot.vsix
+          tar -xzf Cogbot-Linux-x64.tar.gz
+          test "$(Cogbot/resources/engine/CogbotEngine --version)" = "Cogbot ${TAG#v}"

@@ -142,6 +142,8 @@ jobs:
             fi
             xvfb-run -a node cogbot/tests/packaged_desktop.cjs extracted/Cogbot/Cogbot
           fi
+      - name: Stage a verified update using this archive
+        run: node cogbot/tests/upgrade_desktop.cjs
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: ${{ matrix.file }}
@@ -187,6 +189,8 @@ jobs:
           node cogbot/tests/packaged_desktop.cjs extracted/Cogbot/Cogbot.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Get-FileHash Cogbot-Windows-x64.zip
+          node cogbot/tests/upgrade_desktop.cjs
+          if ($LASTEXITCODE) { throw "Updater failed" }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
