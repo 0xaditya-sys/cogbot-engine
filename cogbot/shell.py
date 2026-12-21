@@ -14,6 +14,7 @@ from .tools import Tools
 from .workspace import Workspace, safe_display, SECRET
 
 HELP = """
+  /commands  /use NAME TEXT List or invoke personal workflow commands
   /settings                 Choose provider, API key, model and local port
   /providers                Show provider and key status
   /key [provider]           Enter or replace a key at a hidden prompt
@@ -234,7 +235,17 @@ class Session:
             raise ValueError("Review pending edits with /apply or /discard before changing connections.")
         if cmd in ("/sessions", "/resume", "/delete-session") and getattr(opts, "no_save", False):
             raise ValueError("Session storage disabled by --no-save.")
-        if cmd == "/issue":
+        if cmd in ("/commands", "/use"):
+            from . import extensions
+            if cmd == "/commands":
+                commands = extensions.commands(opts)
+                if not commands:
+                    print("Define workflows in ~/.cogbot/commands.json")
+                for name, entry in commands.items():
+                    print(name, entry["mode"])
+            else:
+                extensions.invoke(self, arg)
+        elif cmd == "/issue":
             from . import issues
             issues.handle(self, arg)
         elif cmd in ("/ci", "/fix-ci"):

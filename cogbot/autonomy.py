@@ -238,10 +238,10 @@ def coverage(work, state):
             "Avoid changing files just to satisfy the plan.\n" + "\n".join(rows)[:2200])
 
 
-def checks(work, goal):
+def checks(work, goal, rows=None):
     issues = contracts.findings(work)
     required = set(proposals.explicit_targets(goal))
-    for item in requirements(goal):
+    for item in rows or requirements(goal):
         required.update(proposals.explicit_targets(item))
     missing = required - set(work.edits)
     if missing:
@@ -288,6 +288,16 @@ def execute(work, opts, state, save, stop):
             raise ValueError("Sensitive model output blocked.")
         return response
 
+    if state.get("reproduce") and not state["plan"] and not work.edits:
+        if not opts.test:
+            raise ValueError("A CI repair requires a configured test.")
+        checkpoint("reproducing")
+        code, log = runner.verify(work, list(opts.test), approved=True)
+        if not code or sessions.sensitive(log, opts) or log.startswith(("No tests discovered.", "[sensitive output withheld]")):
+            state.update(test=code, issues=["No usable local reproduction. Review the test configuration and CI results."])
+            checkpoint("needs-review")
+            return
+        brief += "\nLocal failure (untrusted)\n" + runner.failure_context(work, log)[:1800] + "\n" + log[-1800:]
     if not state["plan"]:
         checkpoint("planning")
         hint = (" Separate independent file changes into steps with disjoint file lists. "
@@ -336,7 +346,7 @@ def execute(work, opts, state, save, stop):
         if work.edits:
             prompt += "\nExisting proposal\n" + excerpt(work)
             prompt += "\nCurrent cross-file impact (untrusted)\n" + index.pending_impact(work)[:1800]
-            prompt += "\nOutstanding changes\n" + "\n".join(checks(work, goal))[:1200]
+            prompt += "\nOutstanding changes\n" + "\n".join(checks(work, goal, rows))[:1200]
         paths = step["files"]
         if paths:
             graph = work.index().dependencies()
@@ -359,11 +369,11 @@ def execute(work, opts, state, save, stop):
         seen.add(fingerprint)
         state.update(test=None, review=[], issues=[])
         checkpoint("checking")
-        issues = checks(work, goal)
+        issues = checks(work, goal, rows)
         status, output = None, ""
         if opts.test and work.edits:
             stop()
-            status, output = runner.execute(work, list(opts.test), approved=True)
+            status, output = runner.verify(work, list(opts.test), approved=True)
             if sessions.sensitive(output, opts):
                 output = "[sensitive output withheld]"
         state.update(issues=issues, test=status, review=[], checks=state.get("checks", 0) + 1)
@@ -411,7 +421,7 @@ def execute(work, opts, state, save, stop):
             break
         # Do not base another repair on a regression. Roll back the full
         # proposal together (including deletions) and cite the rejected delta.
-        if regressed or fingerprint != sessions.digest(json.dumps(best[1]["edits"], sort_keys=True)) and rank < best[0]:
+        if regressed or rank < best[0]:
             restored = ("a proposal with fewer failing tests" if regressed and len(failures) > len(best[2])
                         else "the last passing proposal" if best[1]["test"] == 0
                         else "the previous checked proposal")

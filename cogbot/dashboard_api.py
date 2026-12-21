@@ -8,7 +8,7 @@ import secrets
 import threading
 
 from .terminal import Terminal
-from . import contracts, pull_requests
+from . import contracts, extensions, pull_requests
 from . import __version__, changes, issues, jobs, providers, runner, sessions, shell
 
 
@@ -42,6 +42,10 @@ class Dashboard:
         self.terminal = None
         self.comments = {}
         self.verification = None
+        try:
+            self.commands = extensions.commands(opts)
+        except (ValueError, OSError, RecursionError):
+            self.commands = {}
 
     def notes(self, work):
         self.comments = {k: v for k, v in self.comments.items()
@@ -126,7 +130,7 @@ class Dashboard:
         display = test[2] if test[:2] == ["/bin/sh", "-ec"] and len(test) == 3 else shlex.join(test)
         if sessions.sensitive(display, o):
             display = ""
-        return dict(test=display, verification=self.verification, comments=self.notes(w),
+        return dict(test=display, commands=self.commands, verification=self.verification, comments=self.notes(w),
                     rev=self.revision, project=w.root.name, root=str(w.root), version=__version__,
                     git=w.git, branch=changes.branch(w), remote=remote(w),
                     files=sorted(w.files()), edits=sorted(w.edits), skipped=w.skipped,
@@ -261,9 +265,10 @@ class Dashboard:
             if action == "repair":
                 o.mode = "code"
                 ok = runner.repair(s, "3")
+                ok = ok and not contracts.findings(s.work)
                 self.verification = self.result(ok, "Retested after repairs." if ok else "Review unresolved failures.")
             else:
-                code, output = runner.execute(w, o.test)
+                code, output = runner.verify(w, o.test)
                 if sessions.sensitive(output, o):
                     output = "[sensitive output withheld]"
                 problems = contracts.findings(w)

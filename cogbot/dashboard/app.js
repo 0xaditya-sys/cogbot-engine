@@ -111,8 +111,10 @@ function palette(commands=false) {
     const threads=state.recent.filter(r=>matches(r.title)).map(r=>
       button("resume",icon("thread")+'<span class="truncate">'+esc(r.title)+'</span>',"",'data-id="'+esc(r.id)+'"'));
     const list=actions.filter(([,title])=>matches(title)).map(([act,title,img])=>button(act,icon(img)+title,""));
+    const custom=Object.entries(state.commands).filter(([name])=>matches(name)).map(([name,c])=>
+      button("custom",icon("auto")+esc(name)+" · "+esc(c.mode),"",'data-id="'+esc(name)+'"'));
     const files=state.files.filter(matches).slice(0,30).map(path=>button("openFile",icon("files")+'<span class="truncate">'+esc(path)+'</span>',"",'data-id="'+esc(path)+'"'));
-    const rows=commands?[...list,...threads,...files]:[...threads,...list,...files];
+    const rows=commands?[...custom,...list,...threads,...files]:[...threads,...custom,...list,...files];
     $("results").innerHTML=rows.join("")||"<p>No matching items</p>";
   };
   $("dialog").onkeydown=e=>{
@@ -134,7 +136,7 @@ function palette(commands=false) {
 }
 function accessDetails() {
   modal("Default permissions",'<p>Chat can read project files and propose changes. Only Apply all writes the reviewed files to your project.</p>'+
-    '<h3>Terminal</h3><p>'+esc($("scope").textContent)+'. Each command needs your approval.</p>'+
+    '<h3>Terminal</h3><p>'+esc($("scope").textContent)+'. Approve individual commands or one isolated Docker shell session.</p>'+
     '<h3>Background agents</h3><p>Agents can run the configured Docker tests and collect a proposal. Changes still need your approval.</p>'+
     '<h3>Model</h3><p>'+esc(state.provider)+(state.providers[state.provider]?' receives prompts, selected files and tool results.':' runs locally.')+'</p>',
     button("close","Done","primary"));
@@ -541,10 +543,48 @@ function previewMetrics(info) {
   if ($("previewStatus")&&info)
     $("previewStatus").textContent="HTTP "+info.status+" · "+info.errors+" console errors · "+info.failed+" failed requests";
 }
+let watchTimer, watched=null;
+function stopWatching() {
+  clearTimeout(watchTimer);
+  watched=null;
+  if ($("watch")) $("watch").textContent="Watch CI";
+}
+function watchChecks() {
+  clearTimeout(watchTimer);
+  watchTimer=setTimeout(async()=>{
+    if (!watched) return;
+    if (Date.now()>watched.until || state.branch!==watched.branch || state.remote!==watched.remote) {
+      stopWatching();
+      return toast("CI watch ended.");
+    }
+    if (busy||dirty||$("dialog").open||$("approval").open) return watchChecks();
+    try {
+      const pr=await run("checks");
+      if (!watched) return;
+      if (pr.sha!==watched.sha||pr.number!==watched.number) {
+        stopWatching();
+        return toast("PR changed. Review checks again.");
+      }
+      if (pr.checks.some(failedCheck)) {
+        stopWatching();
+        if (state.test && !state.edits && state.model) return await action("fixCi");
+        return toast("CI failed. Review the PR and configure local tests to repair.");
+      }
+      if (pr.checks.length && pr.checks.every(c=>["SUCCESS","NEUTRAL","SKIPPED"].includes(c.status))) {
+        stopWatching();
+        return toast("Checks passed on PR #"+pr.number);
+      }
+      watchChecks();
+    } catch(e) {stopWatching();error(e);}
+  },45000);
+}
+function failedCheck(c) {
+  return ["FAILURE","TIMED_OUT","ERROR","STARTUP_FAILURE"].includes(c.status);
+}
 function prPanel(){
   if (!state.remote) return "";
   return '<div class="box"><h3>Pull requests</h3><p>Uses GitHub CLI on the published branch. Push your reviewed commit first.</p>'+
-    '<div class="row wrap">'+button("checks","Refresh checks")+button("draft","Create draft")+'</div><div id="ci"></div></div>';
+    '<div class="row wrap">'+button("checks","Refresh checks")+button("watch",watched?"Stop watching":"Watch CI","outline",'id="watch"')+button("draft","Create draft")+'</div><div id="ci"></div></div>';
 }
 
 function changes() {
@@ -663,6 +703,14 @@ async function action(name,id) {
   if (busy && ["read","create","stage","revert","apply","discard","choose"].includes(name))
     return toast("Wait for the current action to finish.");
   switch(name) {
+    case "custom": {
+      if (dirty||busy) return toast("Finish your current action or stage your edits.");
+      const {mode:next,prompt}=state.commands[id];
+      const value=$("prompt").value;
+      $("prompt").value=prompt.includes("{{input}}")?prompt.replaceAll("{{input}}",()=>value):prompt+" "+value;
+      setMode(next);
+      return openTab("");
+    }
     case "tests": return testOptions();
     case "saveTests":
       await run("configure",{image:$("testImage").value,text:$("testCommand").value});
@@ -689,6 +737,8 @@ async function action(name,id) {
       shellState((await api("live")).shell);
       return $("command").focus();
     case "loadPreview":
+      if (!$("address")) return;
+      await desktop.stopPreview();
       previewURL=$("address").value.trim();
       previewActive=true;
       $("previewStatus").textContent="Connecting…";
@@ -700,15 +750,24 @@ async function action(name,id) {
         throw e;
       }
       return;
+    case "watch": {
+      if (watched) return stopWatching();
+      const pr=await run("checks");
+      watched={number:pr.number,sha:pr.sha,branch:state.branch,remote:state.remote,until:Date.now()+3600000};
+      if ($("watch")) $("watch").textContent="Stop watching";
+      toast("Watching PR #"+pr.number+" for one hour. Repairs need your approval.");
+      return watchChecks();
+    }
     case "checks": {
       const pr=await run("checks");
       if ($("ci")) $("ci").innerHTML='<p>PR #'+pr.number+' · '+esc(pr.sha.slice(0,8))+'</p>'+
         (pr.checks.map(c=>'<p>'+esc(c.name)+' · '+esc(c.status)+'</p>').join("")||"<p>No checks reported.</p>")+
-        (pr.checks.some(c=>["FAILURE","TIMED_OUT","ERROR","STARTUP_FAILURE"].includes(c.status))?
+        (pr.checks.some(failedCheck)?
           button("fixCi","Repair failing checks","primary"):"");
       return;
     }
     case "fixCi":
+      stopWatching();
       if (!state.test) return testOptions();
       await run("fixCi");
       return openTab("agents");

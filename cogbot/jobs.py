@@ -308,7 +308,7 @@ def handle(session, cmd, arg, *, detached=False, expected_head=None):
         concurrent = cmd == "/parallel" or (cmd == "/background" and arg.startswith("--parallel "))
         if cmd == "/background" and concurrent:
             arg = arg[len("--parallel "):].strip()
-        state = dict(parallel=concurrent, project=target.parent.name, id=target.stem, version=1, status="queued", goal=arg,
+        state = dict(reproduce=bool(expected_head), parallel=concurrent, project=target.parent.name, id=target.stem, version=1, status="queued", goal=arg,
                      requirements=autonomy.requirements(arg), settings=settings(work, opts), snapshot=snapshot(work),
                      plan=[], cursor=0, review=[], test=None, issues=[], edits={})
     if expected_head and (state["snapshot"][0][-1] != expected_head or
@@ -320,8 +320,9 @@ def handle(session, cmd, arg, *, detached=False, expected_head=None):
         concurrency = ("Up to three concurrent file editors using the portable provider loop. "
                        if state.get("parallel") else "")
         details = runner.describe(work, opts.test) if opts.test else "No test command configured."
+        runs = 5 if state.get("reproduce") else 4
         runner.authorize(f"{concurrency}{details}\n{opts.provider} / {opts.model} · up to 21 model turns of "
-                         f"{min(opts.steps,12)} steps and up to 4 Docker runs. Model usage may cost money. "
+                         f"{min(opts.steps,12)} steps and up to {runs} Docker runs. Model usage may cost money. "
                          "Selected source and test feedback go to this model. No automatic apply.", "auto")
     if fresh:
         save(target, state, opts)

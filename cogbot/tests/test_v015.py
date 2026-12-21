@@ -203,3 +203,69 @@ class Project(unittest.TestCase):
         self.assertEqual(app.state()["comments"], [])
         with self.assertRaises(ValueError):
             action("revise")
+
+    def test_empty_test_discovery_cannot_pass(self):
+        for output, expected in [("Ran 0 tests in 0.001s\nOK", 1), ("running 0 tests", 1),
+                                 ("Ran 12 tests in 1s", 0), ("verified", 0)]:
+            with patch.object(runner, "execute", return_value=(0, output)):
+                self.assertEqual(runner.verify(self.work, self.opts.test)[0], expected)
+
+    def test_ci_green_baseline_makes_no_speculative_edits(self):
+        state = self.state()
+        state.update(reproduce=True, plan=[])
+        with patch.object(autonomy, "infer") as model, patch.object(
+                runner, "execute", return_value=(0, "passed")):
+            autonomy.execute(self.work, self.opts, state, lambda: None, lambda: None)
+        model.assert_not_called()
+        self.assertEqual(state["status"], "needs-review")
+        self.assertFalse(self.work.edits)
+
+    def test_ci_reproduction_feeds_failure_into_plan_and_retests(self):
+        state = self.state()
+        plan = state["plan"]
+        state.update(reproduce=True, plan=[])
+        def infer(work, opts, mode, prompt, goal):
+            if prompt.startswith(autonomy.PLAN):
+                self.assertIn("FAILED t.py::one", prompt)
+                return json.dumps(plan)
+            if mode == "code":
+                work.edit("a.py", "1", "2")
+                return "edited"
+            return json.dumps([dict(id=1, path="a.py", evidence="L1", reason="fixed", met=True)])
+        with patch.object(autonomy, "infer", side_effect=infer), patch.object(
+                runner, "execute", side_effect=[(1, "FAILED t.py::one"), (0, "ok")]) as tests:
+            autonomy.execute(self.work, self.opts, state, lambda: None, lambda: None)
+        self.assertEqual(tests.call_count, 2)
+        self.assertEqual(state["status"], "ready")
+        self.assertNotIn("t.py::one", json.dumps(state))
+
+    def test_personal_commands_are_data_only(self):
+        from cogbot import extensions
+        from unittest.mock import Mock
+        config = self.home/".cogbot"/"commands.json"
+        config.parent.mkdir(exist_ok=True)
+        config.write_text(json.dumps({"audit": {"mode":"review", "prompt":"Review {{input}}"}}))
+        session = Mock(opts=self.opts)
+        extensions.invoke(session, "audit a.py")
+        session.ask.assert_called_once_with("Review a.py")
+        self.assertEqual(session.opts.mode, "review")
+        config.write_text(json.dumps({"exec": {"mode":"shell", "prompt":"do not run"}}))
+        with self.assertRaises(ValueError):
+            extensions.commands(self.opts)
+
+    def test_verified_manifest_and_grade_accounting(self):
+        from cogbot.bench import verified
+        manifest = json.loads(verified.FROZEN.read_text())
+        cases = manifest["tasks"]
+        self.assertEqual(len({c["instance_id"] for c in cases}), 100)
+        self.assertEqual(len({c["repo"] for c in cases}), 10)
+        self.assertEqual(sum(c["multiple"] for c in cases), 40)
+        path = self.home/"predictions.jsonl"
+        rows = [json.dumps(dict(instance_id=c["instance_id"], model_name_or_path="demo", model_patch="")) for c in cases]
+        path.write_text("\n".join(rows))
+        self.assertEqual(len(verified.read_predictions(path, manifest)), 100)
+        path.write_text("\n".join(rows[:-1] + [rows[0]]))
+        with self.assertRaises(ValueError):
+            verified.read_predictions(path, manifest)
+        with self.assertRaises(ValueError):
+            verified.score(manifest, dict(resolved_ids=["other"], error_ids=[]))

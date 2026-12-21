@@ -2,7 +2,7 @@
   "name": "cogbot-desktop",
   "productName": "Cogbot",
   "description": "Cogbot coding workspace",
-  "version": "0.15.0-preview.1",
+  "version": "0.15.0",
   "private": true,
   "main": "main.cjs",
   "scripts": { "start": "electron ." },

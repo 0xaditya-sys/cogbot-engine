@@ -1,9 +1,12 @@
 name: Cogbot release
 on:
   push:
-    branches: [main, cogbot-v0.13, cogbot-v0.13-validation]
+    branches: [main, cogbot-v0.15, cogbot-v0.13, cogbot-v0.13-validation]
     paths:
       - 'cogbot/release/**'
+      - 'cogbot/desktop_app/**'
+      - 'cogbot/dashboard_api.py'
+      - 'cogbot/terminal.py'
       - 'cogbot/dashboard/**'
       - '.github/workflows/cogbot-dashboard.yml'
       - 'cogbot/manage.py'
@@ -127,16 +130,18 @@ jobs:
           cat > notes.md <<EOF
           **[Download Cogbot for Windows x64]($base/releases/download/$TAG/Cogbot-Windows-x64.zip)**
 
-          Extract the entire ZIP and open **Cogbot.exe** inside the Cogbot folder. Select your project, then choose a local or hosted model in Settings. The portable app uses Edge or Chrome and includes the portable engine. The executable has no Windows Authenticode signature.
+          Extract the entire ZIP and open **Cogbot.exe** inside the Cogbot folder. Select your project, then choose a local or hosted model in Settings. The standalone app includes its own Electron window and portable engine. No browser installation is required. The executable has no Windows Authenticode signature.
 
-          This release adds a shared desktop and web workspace with repository chats, quick file search, live parallel task progress, reviewable multi-file edits, a command terminal and GitHub issue previews.
+          Autonomous tasks now use isolated Git worktrees where available, check callers and imports, retry rejected merges in order and preserve reviewed changes across interrupted repairs. The desktop adds local browser previews, inline comments, Docker test configuration, persistent shells and GitHub check monitoring.
+
+          Configure a model in Settings. For verified tasks, install Docker with a Linux image containing your dependencies, then enter a command under Agents → Configure tests. GitHub draft PRs and check monitoring require an authenticated GitHub CLI. Review changes before applying them.
 
           For the full Hermes runtime, follow the [installation guide]($base/blob/$TAG/cogbot/README.md). Start the dashboard with **cogbot web** or **cogbot desktop**. SHA256SUMS and GitHub build provenance cover the Windows archive and command-line downloads.
 
           ![Cogbot workspace]($base/releases/download/$TAG/Cogbot-Preview.png)
           EOF
           gh release create "$TAG" release-out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
-            --title "Cogbot $TAG · Desktop and Web" --notes-file notes.md
+            --title "Cogbot $TAG · Autonomous coding and standalone desktop" --notes-file notes.md
           test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$TAG"
   public-desktop:
     needs: [publish, build]
@@ -159,7 +164,14 @@ jobs:
           done
           grep '  Cogbot-Windows-x64.zip$' SHA256SUMS | sha256sum -c -
           python -m zipfile -e Cogbot-Windows-x64.zip portable
-          python cogbot/tests/dashboard_smoke.py portable/Cogbot/Cogbot.exe
+          python cogbot/tests/dashboard_smoke.py portable/Cogbot/resources/engine/CogbotEngine.exe
+      - name: Exercise the public executable in its own window
+        shell: pwsh
+        run: |
+          npm install --prefix "$env:RUNNER_TEMP/public-check" --no-audit --no-fund playwright@1.55.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:NODE_PATH = "$env:RUNNER_TEMP/public-check/node_modules"
+          node cogbot/tests/packaged_desktop.cjs portable/Cogbot/Cogbot.exe
   public-install:
     needs: [publish, build]
     runs-on: ${{ matrix.os }}

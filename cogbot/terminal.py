@@ -40,7 +40,10 @@ class Terminal:
                          "further prompts in this one container. It starts with the current proposal. "
                          "Network is off. Changes are discarded at exit.\n" + work.image, "shell")
         # The engine never mounts a user's workspace into a container.
-        with tempfile.TemporaryDirectory() as cwd, tempfile.TemporaryFile() as stream:
+        # Windows holds a directory open for the life of processes started in it.
+        self.folder = tempfile.TemporaryDirectory()
+        cwd = self.folder.name
+        with tempfile.TemporaryFile() as stream:
             runner.archive(work, stream)
             stream.seek(0)
             # Use a foreground process so the input tar stream is consumed before
@@ -103,3 +106,4 @@ class Terminal:
                         proc.kill()
                     proc.wait(timeout=5)
             self.owner.stdout.close()
+            self.folder.cleanup()

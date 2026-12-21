@@ -17,7 +17,7 @@ def command():
     name = {"win32": "electron.exe", "darwin": "Electron.app/Contents/MacOS/Electron"}.get(sys.platform, "electron")
     if (runtime / name).is_file():
         return [str(runtime / name), str(source)]
-    raise ValueError("Install the Cogbot desktop preview and set COGBOT_DESKTOP_PATH to Cogbot.exe, "
+    raise ValueError("Install the Cogbot desktop app and set COGBOT_DESKTOP_PATH to Cogbot.exe, "
                      "or run npm install and npx install-electron inside cogbot/desktop_app in the checkout. For a browser use cogbot web.")
 
 

@@ -112,8 +112,19 @@ def execute(work, command, *, approved=False):
     return result.returncode, output
 
 
+def verify(work, command, *, approved=False):
+    status, output = execute(work, command, approved=approved)
+    # Some runners exit zero after accidentally discovering no tests.
+    if not status and re.search(r"(?im)^\s*(?:Ran 0 tests? in |no tests ran in |Tests:\s+0 total|"
+                                r"no test files found|running 0 tests\s*$)", output):
+        if not re.search(r"(?im)^\s*(?:Ran [1-9]\d* tests? in |running [1-9]\d* tests?\b|"
+                         r"[1-9]\d* passed\b)", output):
+            return 1, "No tests discovered. Check the test command and project snapshot.\n" + output
+    return status, output
+
+
 def run_test(work, command):
-    status, output = execute(work, command)
+    status, output = verify(work, command)
     return f"exit {status}\n{output}"
 
 
@@ -157,7 +168,7 @@ def repair(session, arg, *, task=None):
     best = None
     for step in range(count + 1):
         tried.add(tuple(sorted(work.edits.items())))
-        status, output = execute(work, command, approved=True)
+        status, output = verify(work, command, approved=True)
         if sessions.sensitive(output, opts):
             output = "[sensitive output withheld]"
         print(safe_display(f"Test {step+1}   ·   exit {status}\n{output}"))

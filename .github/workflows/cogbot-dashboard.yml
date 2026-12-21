@@ -1,7 +1,7 @@
 name: Cogbot Web and Desktop
 on:
   push:
-    branches: [cogbot-v0.15, cogbot-v0.14]
+    branches: [cogbot-v0.14]
     paths: ['cogbot/**', '.github/workflows/cogbot-dashboard.yml']
   workflow_call:
   workflow_dispatch:
