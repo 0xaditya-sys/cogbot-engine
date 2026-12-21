@@ -1,4 +1,28 @@
-# Cogbot v0.16.0 · Web, Desktop and CLI
+# Cogbot v0.17 development preview
+
+## Review and thread workflows
+
+Run the source commands below on the `cogbot-v0.17` branch. The stable release links still point to 0.16.0. A Windows build of this preview is available under **Artifacts → Cogbot-Windows-x64** on successful [preview builds](https://github.com/0xaditya-sys/cogbot-engine/actions/workflows/cogbot-release.yml?query=branch%3Acogbot-v0.17). Sign in to GitHub to download the unsigned build. Extract the entire archive before opening Cogbot.exe.
+
+1. Open **Review changes** and choose **Split view** to compare numbered lines. Toggle **Unified** to switch back. Click a changed line to comment. Highlighting is approximate for common programming languages.
+2. Check one or more hunk headers, including across files. **Keep only selected** removes all unchecked hunks from the proposal. **Reject selected** removes the checked ones. Both operations leave project files untouched. The remaining proposal becomes the current diff. Comments on changed files and prior verification results expire.
+3. Use **Undo selection** or **Redo selection** before applying. Ctrl+Z and Ctrl+Shift+Z work in the review panel outside text fields. Selection history is temporary, capped at 20 changes and may be shorter for large proposals. Applying, discarding, switching threads or editing the proposal resets this history.
+4. Rerun project tests and inspect the remaining files before choosing **Apply all**. Static checks catch some broken callers and imports. A move staged in the editor keeps its source and destination together across chat checkpoints. Proposals without move metadata can only infer moves from matching content. Dynamic references and runtime behavior still require testing.
+5. Use **Fork thread** next to a saved chat title to try an alternative with an independent copy of its messages and pending edits. Both threads use the same project directory. Applying in one can make the other stale. Switching threads requires the current edits to match a saved checkpoint. The branch icon in the sidebar identifies a fork.
+6. Press **Ctrl+Shift+F** or click the search icon next to **Threads** to search saved user and assistant messages. The search checks up to 100 recent local threads and shows up to 30 matches, one per thread. It skips sensitive sessions and excludes pending file contents. Forks and history search are unavailable with `--no-save`.
+
+### Terminal equivalents
+
+| Command | Effect |
+|---|---|
+| `/hunks` | Show the current numbered diff. Numbers change after each decision. |
+| `/keep 1 3` | Retain the first and third hunks only. |
+| `/reject 2` | Remove the second hunk from the proposal. |
+| `/review-undo` and `/review-redo` | Reverse or repeat a selection in this session. The existing `/undo` command acts on applied changes. |
+| `/fork` | Continue a saved chat under a separate ID. |
+| `/history billing` | Find saved messages containing billing. Use `/resume ID` to switch. |
+
+Run `/hunks` again before each new selection. Use `/diff` and `/impact` to review the result, then `/apply` to confirm the write.
 
 ## Open a project
 
@@ -24,7 +48,7 @@ python -I cogbot/start.py desktop --lite --repo "/path/to/project"
 
 Web mode opens the browser on a random loopback port. Use `--no-open` in web mode to print the URL, or `--listen-port 8160` to pin the dashboard port. Keep the link private. Its fragment grants access to project data and approval actions for this launch. Stop the server with Ctrl+C. Desktop mode opens a dedicated Electron window. Closing the window stops its local workspace server.
 
-**Full Hermes** — Install from this branch with `python -I cogbot/install.py`, confirm `cogbot --version` shows 0.16.0, then run `cogbot web` or `cogbot` inside your project. For the installed `cogbot desktop` command, set `COGBOT_DESKTOP_PATH` to the absolute path of the desktop executable. The release installers below follow the latest stable tag. For a portable-only installation use `python -I cogbot/install.py --lite` and keep `--lite` on launch commands.
+**Full Hermes** — Install from this branch with `python -I cogbot/install.py`, confirm `cogbot --version` shows 0.17.0, then run `cogbot web` or `cogbot` inside your project. For the installed `cogbot desktop` command, set `COGBOT_DESKTOP_PATH` to the absolute path of the desktop executable. The release installers below follow the latest stable tag. For a portable-only installation use `python -I cogbot/install.py --lite` and keep `--lite` on launch commands.
 
 ## What changed in 0.16
 

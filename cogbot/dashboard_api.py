@@ -116,7 +116,7 @@ class Dashboard:
             try:
                 data = sessions.load(self.root, key)
                 if data["messages"] and not sessions.sensitive(data, self.opts):
-                    result.append(dict(id=key, title=data["messages"][0]["content"][:90],
+                    result.append(dict(id=key, fork=bool(data.get("parent")), title=data["messages"][0]["content"][:90],
                                        model=data["connection"][1], time=stamp // 1000000))
             except (OSError, ValueError, TypeError, KeyError):
                 continue
@@ -138,7 +138,7 @@ class Dashboard:
                     rev=self.revision, project=w.root.name, root=str(w.root), version=__version__,
                     git=w.git, branch=changes.branch(w), remote=remote(w),
                     files=sorted(w.files()), edits=sorted(w.edits), skipped=w.skipped,
-                    diff=review.describe(w), review=s.review.sync(w), messages=list(s.messages), recent=self.recent(), session=s.session_id,
+                    diff=review.describe(w), review=s.review.sync(w), messages=list(s.messages), recent=self.recent(), session=s.session_id, parent=s.parent_id,
                     mode=o.mode, runtime=o.runtime, provider=o.provider, model=o.model, port=o.port,
                     providers={k: bool(v[1]) for k, v in providers.PROVIDERS.items()},
                     usage=o.usage.report(), stats=[dict(provider=k[0], model=k[1], calls=v[0],
@@ -169,6 +169,8 @@ class Dashboard:
                 return self.state()
             if data.get("rev") != self.revision:
                 raise ValueError("Workspace changed. Reload before continuing.")
+            if action == "history":
+                return sessions.search(self.root, self.opts, data.get("text"))
             if action == "read":
                 path = data["path"]
                 text = self.session.work.files().get(path)
@@ -194,7 +196,7 @@ class Dashboard:
         text = data.get("text", "")
         if not isinstance(text, str) or len(text) > 2 * 1024 * 1024 or sessions.sensitive(text, o):
             raise ValueError("Invalid, oversized or sensitive input.")
-        if action in {"model", "models", "new", "resume", "refresh", "issue", "collect", "start", "continue"} and w.edits:
+        if action in {"model", "models", "new", "refresh", "issue", "collect", "start", "continue"} and w.edits:
             raise ValueError("Review and apply or discard pending edits first.")
         if action == "ask":
             mode = data["mode"]
@@ -241,8 +243,15 @@ class Dashboard:
         elif action == "new":
             s.reset()
             s.refresh(force=True)
+        elif action == "fork":
+            key = s.fork()
+            self.comments.clear()
+            self.verification = None
+            return key
         elif action == "resume" and not o.no_save:
             s.resume(data["id"])
+            self.comments.clear()
+            self.verification = None
         elif action in ("model", "models"):
             name, port = data["provider"], data.get("port")
             if name not in providers.PROVIDERS:

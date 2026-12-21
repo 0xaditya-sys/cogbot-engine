@@ -72,8 +72,19 @@ def validate(work, candidate):
     if not candidate:
         return
     previous = work.edits
+    additions = {p for p in previous if p not in work.base}
+    removals = {p for p, value in previous.items() if value is None}
+    # Older snapshots have no move metadata. Infer a pair only when the
+    # removed and added content match and the destination is unique.
+    for source in removals:
+        destination = getattr(work, "moves", {}).get(source)
+        if destination not in additions:
+            matches = [p for p in additions if work.base[source] == previous[p]]
+            destination = matches[0] if len(matches) == 1 else None
+        if destination and (source in candidate) != (destination in candidate):
+            raise ValueError(f"Keep or reject both sides of the possible move from {source} to {destination}.")
     baseline = set(contracts.findings(work))
-    omitted = {p for p in previous if p not in work.base and p not in candidate}
+    omitted = additions - candidate.keys()
     # A module supplied only by the full proposal isn't in the base graph.
     try:
         if omitted:

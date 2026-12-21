@@ -37,6 +37,8 @@ HELP = """
   /detect                   Inspect frameworks, dependencies and available suites
   /index [query]            Show indexed files and symbols
   /sessions  /resume [id]   List or reopen saved sessions in this project
+  /history TEXT             Search messages in the last 100 saved sessions
+  /fork                     Branch this chat and its pending edits
   /new  /delete-session ID  Start fresh or delete a saved checkpoint
   /issue [--verify] URL     Preview a public issue and propose a local fix
   /auto TASK                Plan, implement, check and repair a proposal
@@ -98,7 +100,7 @@ class Session:
         self.changes = changes.Changes(opts)
         self.branch = ""
         opts.history = []
-        self.session_id = None
+        self.session_id = self.parent_id = None
         self.messages = []
         self.saved = False
         self.work = None
@@ -108,7 +110,7 @@ class Session:
         self.review.reset()
         self.opts.history = []
         self.messages = []
-        self.session_id = None
+        self.session_id = self.parent_id = None
         self.saved = False
 
     def checkpoint(self):
@@ -116,14 +118,38 @@ class Session:
         if getattr(self.opts, "no_save", False) or not self.messages:
             return
         try:
-            self.session_id = sessions.save(self.work, self.opts, self.session_id, self.messages)
+            self.session_id = sessions.save(self.work, self.opts, self.session_id, self.messages, parent=self.parent_id)
             self.saved = True
         except (OSError, ValueError, RuntimeError) as exc:
             print("Session not saved. " + safe_display(str(exc)), file=sys.stderr)
 
+    def fork(self):
+        if getattr(self.opts, "no_save", False) or not self.messages or not self.saved:
+            raise ValueError("Save a conversation first. Forking requires local session storage.")
+        parent = self.session_id
+        key = sessions.save(self.work, self.opts, None, self.messages, parent=parent)
+        self.parent_id, self.session_id = parent, key
+        self.review.reset()
+        return key
+
     def resume(self, key):
-        self.refresh(force=True)
-        key, mode, messages = sessions.restore(self.work, self.opts, key)
+        previous, loaded = self.work, self.loaded
+        if previous and previous.edits:
+            if not self.saved or not self.session_id:
+                raise ValueError("Review or save the current edits before switching.")
+            saved = sessions.load(previous, self.session_id)
+            if (saved["messages"] != self.messages or saved["pending"] != {
+                    p: [sessions.digest(previous.base.get(p)), v] for p, v in previous.edits.items()}):
+                raise ValueError("Session changed. Review the current edits before switching.")
+        try:
+            self.work = None
+            self.refresh(force=True)
+            key, mode, messages, parent = sessions.restore(self.work, self.opts, key, with_parent=True)
+        except BaseException:
+            self.work, self.loaded = previous, loaded
+            raise
+        self.review.reset()
+        self.parent_id = parent
         self.session_id, self.messages, self.saved = key, messages, True
         self.opts.history = messages.copy()
         if self.opts.runtime == "portable":
@@ -249,7 +275,7 @@ class Session:
             return True
         if cmd in ("/settings", "/model", "/models", "/key", "/forget") and self.work.edits:
             raise ValueError("Review pending edits with /apply or /discard before changing connections.")
-        if cmd in ("/sessions", "/resume", "/delete-session") and getattr(opts, "no_save", False):
+        if cmd in ("/sessions", "/resume", "/delete-session", "/history", "/fork") and getattr(opts, "no_save", False):
             raise ValueError("Session storage disabled by --no-save.")
         if cmd in ("/commands", "/use"):
             from . import extensions
@@ -289,6 +315,12 @@ class Session:
             print(safe_display(opts.usage.report()))
         elif cmd == "/rates":
             print(safe_display(opts.usage.configure(arg)))
+        elif cmd == "/fork":
+            print("New thread", self.fork(), "from", self.parent_id)
+        elif cmd == "/history":
+            hits = sessions.search(self.work, self.opts, arg)
+            print(safe_display("\n".join(f"{m['id']}   {m['role']}   {m['snippet']}" for m in hits)
+                               or "No matches in recent sessions."))
         elif cmd == "/sessions":
             print(safe_display(sessions.listing(self.work)))
         elif cmd == "/resume":

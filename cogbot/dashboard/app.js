@@ -134,6 +134,30 @@ function palette(commands=false) {
   lookup.oninput();
   lookup.focus();
 }
+function historySearch() {
+  if (state.private) return toast("Local session storage is disabled.");
+  modal("Search saved messages",'<p>Search the last 100 saved threads in this project.</p>'+
+    '<div class="row"><input id="queryHistory" aria-label="Search messages" maxlength="200" autocomplete="off">'+
+    button("findHistory","Find","primary")+'</div><div id="historyResults" class="choices" aria-live="polite"></div>',"");
+  const field=$("queryHistory");
+  field.onkeydown=e=>{
+    if (e.key==="Enter" && !e.isComposing) {e.preventDefault();action("findHistory").catch(error);}
+  };
+  field.oninput=()=>{$("historyResults").textContent="";};
+  field.focus();
+}
+async function findHistory() {
+  const field=$("queryHistory"), text=field.value, results=$("historyResults");
+  if (!text.trim()) return field.focus();
+  $("error").textContent="";
+  results.textContent="Searching…";
+  try {
+    const hits=await api("history",{text});
+    if (!field.isConnected || field.value!==text) return;
+    results.innerHTML=hits.map(m=>button("resume",'<small>'+esc(m.role)+' · '+age(m.time)+' · '+esc(m.id)+
+      '</small><span>'+esc(m.snippet)+'</span>',"",'data-id="'+esc(m.id)+'"')).join("")||"<p>No matching messages</p>";
+  } catch(e) {results.textContent="";throw e;}
+}
 function accessDetails() {
   modal("Default permissions",'<p>Chat can read project files and propose changes. Only Apply all writes the reviewed files to your project.</p>'+
     '<h3>Terminal</h3><p>'+esc($("scope").textContent)+'. Approve individual commands or one isolated Docker shell session.</p>'+
@@ -255,10 +279,11 @@ function render() {
   $("project").title=state.root;
   $("branch").innerHTML=icon("branch")+"<span>"+esc(state.branch||"Local folder")+"</span>";
   $("threadTitle").textContent=state.messages[0]?.content.split("\n")[0]||(state.edits.length?"Review changes":"New thread");
-  $("threadTitle").title=$("threadTitle").textContent;
+  $("fork").hidden=!state.saved;
+  $("threadTitle").title=state.parent?"Fork of "+state.parent:$("threadTitle").textContent;
   $("count").textContent=state.edits.length||"";
-  $("recent").innerHTML=state.recent.map(r=>button("resume",'<span class="truncate">'+esc(r.title)+'</span><small>'+age(r.time)+'</small>',r.id===state.session?"active":"",
-    'data-id="'+esc(r.id)+'" title="'+esc(r.model+" · "+new Date(r.time).toLocaleString())+'"')).join("") ||
+  $("recent").innerHTML=state.recent.map(r=>button("resume",(r.fork?icon("branch"):"")+'<span class="truncate">'+esc(r.title)+'</span><small>'+age(r.time)+'</small>',r.id===state.session?"active":"",
+    'data-id="'+esc(r.id)+'" title="'+esc(r.id+" · "+r.model+" · "+new Date(r.time).toLocaleString())+'"')).join("") ||
     '<div class="hint">'+(state.private?"Saving disabled":"No chats yet")+'</div>';
   $("model").innerHTML="<span>"+esc(state.model||"Select model")+"</span>"+icon("down");
   $("model").title=state.provider+" / "+(state.model||"Choose a model");
@@ -851,6 +876,14 @@ async function action(name,id) {
     }
     case "prev": return move(-1);
     case "next": return move(1);
+    case "history": return historySearch();
+    case "findHistory": return findHistory();
+    case "fork": {
+      if (busy||dirty) return toast("Finish the current action or stage your edits.");
+      if (state.comments.length) return toast("Send or remove review notes before branching.");
+      const key=await run("fork");
+      return toast("Forked thread · "+key);
+    }
     case "search": return palette();
     case "commands": return palette(true);
     case "projects": return projects();
@@ -1056,7 +1089,7 @@ document.addEventListener("keydown",e=>{
     }
     if (key==="w" && desktop) {e.preventDefault();return desktop.close();}
     if (e.target===$("command") && ["k","l"].includes(key)) {e.preventDefault();return action("clear");}
-    const act=e.shiftKey ? {o:"new",g:"reviewDiff",s:"toggle"}[key] :
+    const act=e.shiftKey ? {o:"new",g:"reviewDiff",s:"toggle",f:"history"}[key] :
       {k:"search",n:"new",p:"quickOpen",s:"stage",o:desktop?"folder":"projects",b:"toggle",j:"terminal",
        ",":"settings","[":"prev","]":"next",Backquote:"terminal"}[e.code==="Backquote"?"Backquote":key];
     if (act) {e.preventDefault();action(act).catch(error);return;}

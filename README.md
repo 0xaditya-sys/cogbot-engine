@@ -2,6 +2,10 @@
 
 Cogbot is a coding assistant for the browser, desktop and terminal. Plan changes, run parallel coding tasks, and review edits across files before applying them.
 
+### Cogbot 0.17 development preview
+
+The [preview guide](cogbot/README.md#review-and-thread-workflows) covers split diffs, selective review, undo and redo, saved-message search and session forks. The preview is on the `cogbot-v0.17` branch. Stable downloads below still install 0.16.0.
+
 ### Cogbot 0.16.0
 
 **[Download Windows x64](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.16.0/Cogbot-Windows-x64.zip)** · [Desktop guide](cogbot/README.md#desktop-workflow) · [Release and checksums](https://github.com/0xaditya-sys/cogbot-engine/releases/tag/v0.16.0) · [Test results and limitations](cogbot/BENCHMARKS.md)

@@ -26,7 +26,7 @@
   <div id="threads">
     <div id="activity"></div>
     <div class="section row">Threads<span class="grow"></span>
-      <button data-act="search" data-i="filter" title="Filter threads"></button>
+      <button data-act="history" data-i="search" title="Search saved messages"></button>
       <button data-act="folder" data-i="addFolder" title="Open folder" class="desktopOnly"></button>
     </div>
     <button id="repoToggle" data-act="threads" aria-controls="recent" aria-expanded="true" data-i="folder"><b id="repoName" class="truncate"></b><span class="grow"></span></button>
@@ -44,6 +44,7 @@
   <header>
     <button data-act="toggle" data-i="panel" title="Toggle sidebar"></button>
     <button id="threadTitle" class="truncate" data-act="chat">New thread</button>
+    <button id="fork" data-act="fork" data-i="branch" title="Fork thread" hidden></button>
     <span class="grow"></span>
     <button data-act="openMenu" id="openMenu" data-i="folder" aria-haspopup="true">Open</button>
     <button data-tab="github" id="commitMenu" data-i="commit" title="Commit and branch options">Commit</button>

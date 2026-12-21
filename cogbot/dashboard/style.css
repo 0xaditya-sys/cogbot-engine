@@ -213,4 +213,8 @@ dialog label.row{display:flex}
 .codeLine .number{color:#9bceff}
 .codeLine .comment{color:#a2aaa4}
 .blank{background:#1b1b1b}
+#historyResults button{display:grid;gap:4px;overflow-wrap:anywhere}
+#historyResults small{font-variant-numeric:tabular-nums}
+#recent svg{height:14px;width:14px;color:var(--muted)}
+#queryHistory{min-width:0;flex:1}
 @media(max-width:550px){.compare .codeLine small{display:none}.reviewBar{position:static}}

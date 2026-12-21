@@ -76,12 +76,18 @@ def sensitive(data, opts):
     return any(SECRET.search(text) or any(v and v in text for v in values) for text in strings(data))
 
 
-def save(work, opts, key, messages):
+def save(work, opts, key, messages, *, parent=None):
     key = key or secrets.token_hex(6)
     target = path(work, key)
     data = {"version": 1, "project": folder(work).name, "connection": connection(opts),
             "mode": opts.mode, "messages": messages,
             "pending": {p: [digest(work.base.get(p)), text] for p, text in work.edits.items()}}
+    data["moves"] = {p: q for p, q in getattr(work, "moves", {}).items()
+                     if work.edits.get(p, "") is None and q in work.edits and q not in work.base}
+    if parent:
+        if not ID.fullmatch(parent) or parent == key:
+            raise ValueError("Invalid parent session.")
+        data["parent"] = parent
     if sensitive(data, opts):
         raise ValueError("Possible secret detected.")
     payload = json.dumps(data, ensure_ascii=False).encode()
@@ -113,7 +119,38 @@ def load(work, key):
     return data
 
 
-def restore(work, opts, key):
+def search(work, opts, query):
+    """Match complete turns locally without indexing prompts or proposal contents."""
+    if getattr(opts, "no_save", False):
+        raise ValueError("Session storage disabled by --no-save.")
+    if not isinstance(query, str) or not query.strip() or len(query) > 200:
+        raise ValueError("Enter 1–200 characters to search saved messages.")
+    needle = query.strip().casefold()
+    results = []
+    for stamp, key in entries(work)[:100]:
+        try:
+            data = load(work, key)
+            if sensitive(data, opts):
+                continue
+            for m in reversed(data["messages"]):
+                if not isinstance(m, dict) or m.get("role") not in ("user", "assistant") or not isinstance(m.get("content"), str):
+                    continue
+                text = m["content"]
+                index = text.casefold().find(needle)
+                if index < 0:
+                    continue
+                start = max(0, index-45)
+                snippet = " ".join(text[start:index+max(100,len(needle))].split())
+                results.append(dict(id=key, role=m["role"], snippet=snippet, time=stamp//1000000))
+                break
+        except (ValueError, OSError, KeyError, TypeError, RecursionError):
+            continue
+        if len(results) == 30:
+            break
+    return results
+
+
+def restore(work, opts, key, *, with_parent=False):
     if work.edits:
         raise ValueError("Use /apply or /discard first.")
     if key == "latest":
@@ -145,4 +182,12 @@ def restore(work, opts, key):
     except BaseException:
         work.edits.clear()
         raise
-    return key, data["mode"], messages
+    moves = data.get("moves", {})
+    if isinstance(moves, dict):
+        work.moves = {p: q for p, q in moves.items() if isinstance(q, str)
+                      and work.edits.get(p, "") is None and q in work.edits and q not in work.base}
+    result = key, data["mode"], messages
+    parent = data.get("parent")
+    if not isinstance(parent, str) or not ID.fullmatch(parent) or parent == key:
+        parent = None
+    return (*result, parent) if with_parent else result

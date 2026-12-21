@@ -94,6 +94,8 @@ def move(work, path, destination):
                 if source != updated:
                     work.edit(name, source, updated, whole=True)
         work.remove(path)
+        if destination:
+            work.moves = {**getattr(work, 'moves', {}), path: destination}
     except BaseException:
         work.edits = before
         raise

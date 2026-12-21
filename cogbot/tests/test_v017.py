@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
 
-from cogbot import refactor, review, sessions
+from cogbot import refactor, sessions
 from cogbot.credentials import Keys
 from cogbot.dashboard_api import Dashboard
 
@@ -84,11 +84,32 @@ class ProposalReview(TestCase):
     def test_selection_cannot_break_move(self):
         refactor.move(self.w, "fees.py", "price.py")
         original = self.w.edits.copy()
-        for removed in (1, 3):  # Caller update or destination.
+        for removed in (1, 2, 3):  # Caller, source and destination.
             with self.assertRaises(ValueError):
                 self.select("reject", removed)
             self.assertEqual(self.w.edits, original)
             self.assertIn("price.py", self.w.index().dependencies().forward["cart.py"])
+
+    def test_new_module_is_not_removed_from_under_caller(self):
+        self.w.edit("new.py", "", "FEE = 3\n")
+        self.w.edit("cart.py", "bill = total(2)", "from new import FEE\nbill = total(2) + FEE")
+        with self.assertRaisesRegex(ValueError, "still requires"):
+            self.select("keep", 1)
+        self.assertIn("new.py", self.w.edits)
+
+    def test_move_with_no_imports(self):
+        refactor.move(self.w, "a.txt", "b.txt")
+        with self.assertRaisesRegex(ValueError, "both sides"):
+            self.select("keep", 1)
+        self.assertIn("b.txt", self.w.edits)
+
+    def test_edited_move_stays_linked_after_resuming(self):
+        refactor.move(self.w, "a.txt", "b.txt")
+        self.w.edit("b.txt", "first", "different")
+        key = self.save_chat()
+        self.request("resume", id=key)
+        with self.assertRaisesRegex(ValueError, "both sides"):
+            self.select("reject", 2)
 
     def test_rejecting_caller_of_signature_change_fails_atomically(self):
         self.w.edit("fees.py","total(x)","total(x, tax)")
@@ -137,3 +158,63 @@ class ProposalReview(TestCase):
         self.select("undo")
         self.select("keep",2)
         self.assertEqual(self.w.edits["a.txt"],self.old.removesuffix("last"))
+
+    def save_chat(self):
+        self.session.messages = [dict(role="user", content="Build a basket"),
+                                 dict(role="assistant", content="Check the delivery threshold")]
+        self.session.checkpoint()
+        return self.session.session_id
+
+    def test_fork_switch_and_pending_isolation(self):
+        self.w.edit("a.txt", self.old, self.new, whole=True)
+        original = self.save_chat()
+        child = self.request("fork")
+        self.assertNotEqual(child["session"], original)
+        self.assertEqual(child["parent"], original)
+        self.select("keep", 2)
+        self.assertEqual(self.w.edits["a.txt"], self.old.replace("last", "end"))
+        self.request("resume", id=original)
+        self.assertEqual(self.session.work.edits["a.txt"], self.new)
+        self.assertIsNone(self.session.parent_id)
+        self.request("resume", id=child["session"])
+        self.assertEqual(self.session.parent_id, original)
+        self.assertEqual(self.session.work.edits["a.txt"], self.old.replace("last", "end"))
+        self.assertEqual(self.a.read_bytes(), self.old.encode())
+
+    def test_failure_switch_preserves_proposal(self):
+        self.w.edit("a.txt", self.old, self.new, whole=True)
+        original = self.save_chat()
+        with self.assertRaises(ValueError):
+            self.request("resume", id="000000000000")
+        self.assertIs(self.session.work, self.w)
+        self.assertEqual(self.session.session_id, original)
+        self.assertEqual(self.w.edits["a.txt"], self.new)
+        self.w.edit("a.txt", "start", "external")
+        with self.assertRaisesRegex(ValueError, "Session changed"):
+            self.request("resume", id=original)
+        self.assertIs(self.session.work, self.w)
+
+    def test_history_matches_assistant_excludes_edits_and_sensitive(self):
+        self.w.edit("a.txt", "first", "pending only")
+        original = self.save_chat()
+        def history(query):
+            return self.app.request(dict(action="history", rev=self.app.revision, text=query))
+        self.assertEqual(history("pending only"), [])
+        self.assertEqual(history("THRESHOLD")[0]["role"], "assistant")
+        self.assertEqual(history("basket")[0]["id"], original)
+        self.assertEqual(self.app.revision, 0)
+        self.opts.keys.session["local"] = "delivery threshold"
+        self.assertEqual(history("basket"), [])
+        self.opts.no_save = True
+        for operation in [lambda: history("basket"), self.session.fork]:
+            with self.assertRaises(ValueError):
+                operation()
+
+    def test_cli_fork_and_redo_isolation(self):
+        self.w.edit("a.txt", self.old, self.new, whole=True)
+        original = self.save_chat()
+        self.select("keep", 1)
+        self.session.handle("/fork")
+        self.assertEqual(self.session.parent_id, original)
+        self.assertFalse(self.r.sync(self.w)["undo"])
+        self.session.handle("/history threshold")

@@ -173,6 +173,7 @@ class Workspace:
         self.root = Path(root).resolve(strict=True)
         self.lock = threading.RLock()
         self.base, self.edits, self.alerts = Snapshot(), {}, []
+        self.moves = {}
         self.sandbox, self.image = "docker", "python:3.12-slim"
         self.skipped = 0
         self.root, names, self.git = project_files(self.root, include_untracked)
@@ -406,4 +407,5 @@ class Workspace:
             else:
                 self.base[name] = content
         self.edits.clear()
+        self.moves = {}
         return written
