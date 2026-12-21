@@ -1,0 +1,31 @@
+name: Cogbot verified benchmark
+on:
+  workflow_dispatch:
+  push:
+    branches: [cogbot-v0.15]
+    paths: [".github/workflows/cogbot-verified.yml"]
+permissions:
+  contents: read
+jobs:
+  cohort:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout: cogbot
+      - run: python -m pip install datasets
+      - name: Validate pinned public issues and withheld regression metadata
+        env:
+          HF_HUB_DISABLE_XET: '1'
+        run: |
+          if ! test -e cogbot/bench/verified-100.json; then
+            python cogbot/bench/verified.py freeze
+          fi
+          python cogbot/bench/verified.py validate
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: verified-100
+          path: cogbot/bench/verified-100.json
+          if-no-files-found: error

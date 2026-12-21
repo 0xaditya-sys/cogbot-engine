@@ -11,6 +11,19 @@ from . import runner
 from .workspace import SECRET
 
 
+# Docker CLI forwards a byte stream even when Cogbot itself has no console.
+# Allocate the PTY inside the unprivileged container so full reads, interactive
+# programs and Ctrl+C work from Electron as well as a terminal-launched server.
+PTY = """if command -v script >/dev/null; then
+    exec script -qefc /bin/sh /dev/null
+elif command -v python3 >/dev/null; then
+    exec python3 -Ic 'import pty; pty.spawn(["/bin/sh","-i"])'
+else
+    echo "Install util-linux script or python3 in the selected image."
+    exit 1
+fi"""
+
+
 class Terminal:
     def __init__(self, work):
         if work.sandbox != "docker":
@@ -49,7 +62,7 @@ class Terminal:
                     raise ValueError("Shell startup failed. Check Docker and the selected image.")
                 self.proc = subprocess.Popen(
                     [self.exe, "exec", "-i", "--user=65534:65534", "--workdir=/work",
-                     self.name, "/bin/sh", "-i"], cwd=cwd, stdin=subprocess.PIPE,
+                     self.name, "/bin/sh", "-c", PTY], cwd=cwd, stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=0)
                 threading.Thread(target=self.read, daemon=True).start()
             except BaseException:
@@ -60,7 +73,7 @@ class Terminal:
         decoder = codecs.getincrementaldecoder("utf8")("replace")
         with self.proc.stdout as pipe:
             while chunk := pipe.read(4096):
-                self.append(decoder.decode(chunk))
+                self.append(decoder.decode(chunk).replace("\r", ""))
         self.append("\n[Shell ended]\n")
 
     def append(self, text):
@@ -75,8 +88,7 @@ class Terminal:
     def send(self, text):
         if len(text.encode()) > 4096 or "\0" in text or self.proc.poll() is not None:
             raise ValueError("Shell stopped or input too large.")
-        self.append(text+"\n")
-        self.proc.stdin.write((text+"\n").encode())
+        self.proc.stdin.write((text if text=="\x03" else text+"\n").encode())
         self.proc.stdin.flush()
 
     def close(self):

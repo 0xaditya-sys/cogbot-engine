@@ -884,6 +884,10 @@ document.addEventListener("keydown",e=>{
   }
   if (e.ctrlKey||e.metaKey) {
     const key=e.key.toLowerCase();
+    if (key==="c" && shellActive && e.target===$("command") && e.target.selectionStart===e.target.selectionEnd) {
+      e.preventDefault();
+      return api("shellInput",{text:"\x03"}).catch(error);
+    }
     if (key==="w" && desktop) {e.preventDefault();return desktop.close();}
     if (e.target===$("command") && ["k","l"].includes(key)) {e.preventDefault();return action("clear");}
     const act=e.shiftKey ? {o:"new",g:"reviewDiff",s:"toggle"}[key] :
