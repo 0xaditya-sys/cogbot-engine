@@ -2,13 +2,13 @@
 
 Cogbot is a coding assistant for the browser, desktop and terminal. Plan changes, run parallel coding tasks, and review edits across files before applying them.
 
-### Cogbot 0.15.0
+### Cogbot 0.16.0
 
-**[Download Windows x64](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.15.0/Cogbot-Windows-x64.zip)** · [Desktop guide](cogbot/README.md#desktop-workflow) · [Release and checksums](https://github.com/0xaditya-sys/cogbot-engine/releases/tag/v0.15.0) · [Test results and limitations](cogbot/BENCHMARKS.md)
+**[Download Windows x64](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.16.0/Cogbot-Windows-x64.zip)** · [Desktop guide](cogbot/README.md#desktop-workflow) · [Release and checksums](https://github.com/0xaditya-sys/cogbot-engine/releases/tag/v0.16.0) · [Test results and limitations](cogbot/BENCHMARKS.md)
 
-Extract the entire archive into its own folder and open **Cogbot.exe**. Choose a project and connect a local or hosted model. The unsigned standalone app bundles Electron and the portable engine. Use Agents → Configure tests to select an installed Docker image and a test command. Autonomous tasks use isolated Git worktrees where available and return changes for human review. You can comment on changed lines, run checks, request repairs and inspect local apps in the built-in preview.
+Extract the entire archive into its own folder and open **Cogbot.exe**. Choose a project and connect a local or hosted model. The unsigned standalone app bundles Electron and the portable engine. Under Agents → Configure tests, choose a detected suite or enter a command and an installed Linux image. Set time limits and an optional reviewer model under Autonomous task settings. Autonomous tasks use isolated Git worktrees where available and return changes for human review. Review file moves, import updates and deletions together. Inspect baseline and regression results under Plan and evidence. If a batch is interrupted during apply, open Review changes to recover it.
 
-![Cogbot Windows workspace](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.15.0/Cogbot-Preview.png)
+![Cogbot Windows workspace](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.16.0/Cogbot-Preview.png)
 
 ### Stable release for PowerShell
 
@@ -24,7 +24,7 @@ Open a project and type `cogbot`. Setup asks for your provider, model, optional 
 
 Use `/parallel TASK` to coordinate up to three independent file editors, then test and review the combined proposal. [Read the CLI guide](cogbot/README.md#parallel-editing) or [inspect the evaluation](cogbot/BENCHMARKS.md).
 
-Type `/auto TASK` to plan a change, coordinate edits across files and check the result against your requirements. Use `/background TASK` to keep working after you close the CLI. Reopen the same project, run `/tasks`, then `/collect ID` and review the diff. Only `/apply` writes the proposal. [See the task guide](cogbot/README.md#autonomous-tasks) for test setup, approvals and limits.
+Use `/detect` to inspect project structure and test commands. Pass `--test auto` last on launch to select a single detected suite. Type `/auto TASK` to plan a change, coordinate edits across files and check the result against your requirements. Use `/background TASK` to keep working after you close the CLI. Reopen the same project, run `/tasks`, then `/collect ID` and review the diff. Only `/apply` writes the proposal. [See the task guide](cogbot/README.md#autonomous-tasks) for test setup, approvals and limits.
 
 Cogbot can find code by concept and follow calls across files. Try `/find invoice calculation`, then `/trace calculate_total` using a symbol from your project. Use `/map` for an overview, `/impact PATH` for dependencies and `/context TASK` to preview source selection. Type `/` to browse commands and press Ctrl+G to switch modes. Review proposed edits with `/diff` and continue later with `cogbot --resume`. Recent chat, proposed files and undo snapshots are stored locally in plain text. Use `--no-save` for memory-only checkpoints.
 

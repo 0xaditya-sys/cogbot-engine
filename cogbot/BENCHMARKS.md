@@ -1,3 +1,27 @@
+# Cogbot 0.16 evaluation
+
+## Scope
+
+The [autonomy workflow](../.github/workflows/cogbot-autonomy.yml) uses Ollama on CPU, full Hermes, isolated Git worktrees and live Docker. The two tasks are familiar regression checks. Pricing edits a producer and a public caller. Inventory changes three modules and has an extra test withheld from the model. Neither is a comparison with other agents.
+
+The [first run](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50727749894) at `edcaea35` passed three of four attempts. Qwen produced a caller that charged a fee for negative input. Its review cited both requirements even though the test failed. Cogbot left the patch in `needs-review`. That workflow originally checked completion separately from quality.
+
+The [follow-up run](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50728908351) at `a5627108` uses the same test programs, model weights, seed and tasks. The updated agent checks caller behavior after normalization and can make one fresh exact-edit attempt when a failed proposal repeats. The workflow now requires passing project checks and any held-out checks, in addition to a completed run.
+
+The follow-up passed all four attempts. Both models passed the withheld inventory checks. Gemma used two verification rounds on inventory. [All eight attempts](bench/autonomy-v0.16.jsonl) include the original failure. These two repeated scenarios cannot establish a general success rate.
+
+## Real-repository checks during inference
+
+The frozen 100-issue cohort below remains unscored. The runner now captures changed paths before applying edits to the temporary checkout, including additions and deletions. To exercise the repair loop, pass `--suites PATH` to `predict` with an operator-supplied JSON mapping. Use the following structure with an installed image containing compatible dependencies and the test runner.
+
+```json
+{
+  "psf/requests": {"image": "requests-tests:local", "command": ["python", "-m", "pytest", "-q"]}
+}
+```
+
+Use only trusted command definitions and disposable, offline Docker containers. Do not place grading patches, hidden tests or credentials in these images. Repositories with no mapping run without test feedback. Inference and grading remain separate. Pin the images, record the configuration and use the same suites for all clients before comparing. The prediction label includes the suite configuration hash to prevent resuming a run with a different setup.
+
 # Cogbot 0.15 evaluation
 
 ## Live autonomous checks
@@ -15,7 +39,7 @@
 
 [100 fixed issues](bench/verified-100.json) from [SWE-bench Verified](https://huggingface.co/datasets/princeton-nlp/SWE-bench_Verified) cover ten repositories. A deterministic hash orders 40 issues with multi-file reference patches and 60 with single-file patches. This is a custom subset. The issues are public and may occur in model training data. They were excluded from Cogbot's earlier fixture suites. The manifest pins the dataset revision, base commits and issue hashes. Neither the reference patch nor the evaluation tests are included in the agent's prompt. The agent can read tests already in the base repository.
 
-Use a dedicated Linux evaluation machine with Git, Docker, adequate image storage, Python and Ollama. Keep secrets off the evaluator. Pull the desired model first. Install the compatible upstream grader with `python -m pip install swebench==4.1.0`. Inference runs the portable file-only planner and repair loop without a project-specific test command. Each task has 1,800 seconds by default. The official Docker harness runs repository tests separately against each submitted patch. It does not feed hidden tests back into inference.
+Use a dedicated Linux evaluation machine with Git, Docker, adequate image storage, Python and Ollama. Keep secrets off the evaluator. Pull the desired model first. Install the compatible upstream grader with `python -m pip install swebench==4.1.0`. Without a suite mapping inference uses portable file-only editing without test feedback. Each task has 1,800 seconds by default. The official Docker harness runs repository tests separately against each submitted patch. It does not feed hidden tests back into inference.
 
 ```sh
 python cogbot/bench/verified.py validate

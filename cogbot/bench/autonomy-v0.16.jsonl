@@ -1,0 +1,8 @@
+{"run":50727749894,"job":156534369525,"model":"gemma4:e4b","scenario":"stock","status":"ready","passed":true,"held_out":true,"files":["cart.py","label.py","stock.py"],"steps":1,"rounds":1,"supported":3,"requirements":3}
+{"run":50727749894,"job":156534369707,"model":"qwen3.5:9b","scenario":"pricing","status":"needs-review","passed":false,"held_out":null,"files":["pricing.py","store.py"],"steps":3,"rounds":1,"supported":2,"requirements":2}
+{"run":50727749894,"job":156534369798,"model":"qwen3.5:9b","scenario":"stock","status":"ready","passed":true,"held_out":true,"files":["cart.py","label.py","stock.py"],"steps":1,"rounds":1,"supported":3,"requirements":3}
+{"run":50727749894,"job":156534369802,"model":"gemma4:e4b","scenario":"pricing","status":"ready","passed":true,"held_out":null,"files":["pricing.py","store.py"],"steps":2,"rounds":1,"supported":2,"requirements":2}
+{"run":50728908351,"job":156538009828,"model":"qwen3.5:9b","scenario":"pricing","status":"ready","passed":true,"held_out":null,"files":["pricing.py","store.py"],"steps":3,"rounds":1,"supported":2,"requirements":2}
+{"run":50728908351,"job":156538010132,"model":"gemma4:e4b","scenario":"pricing","status":"ready","passed":true,"held_out":null,"files":["pricing.py","store.py"],"steps":3,"rounds":1,"supported":2,"requirements":2}
+{"run":50728908351,"job":156538010163,"model":"gemma4:e4b","scenario":"stock","status":"ready","passed":true,"held_out":true,"files":["cart.py","label.py","stock.py"],"steps":2,"rounds":2,"supported":3,"requirements":3}
+{"run":50728908351,"job":156538010182,"model":"qwen3.5:9b","scenario":"stock","status":"ready","passed":true,"held_out":true,"files":["cart.py","label.py","stock.py"],"steps":1,"rounds":1,"supported":3,"requirements":3}

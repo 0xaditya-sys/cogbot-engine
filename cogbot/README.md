@@ -1,8 +1,8 @@
-# Cogbot v0.15.0 · Web, Desktop and CLI
+# Cogbot v0.16.0 · Web, Desktop and CLI
 
 ## Open a project
 
-**Windows x64** — [Download Cogbot-Windows-x64.zip](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.15.0/Cogbot-Windows-x64.zip). Check the [SHA256SUMS and build provenance](https://github.com/0xaditya-sys/cogbot-engine/releases/tag/v0.15.0). Extract the entire ZIP into a new directory. Open `Cogbot.exe` and keep the other files and folders beside it. The executable is unsigned. The app bundles Electron and the portable Python engine. Bring a local model server or hosted model credentials. Git and Docker are separate tools for version control and isolated test execution.
+**Windows x64** — [Download Cogbot-Windows-x64.zip](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.16.0/Cogbot-Windows-x64.zip). Check the [SHA256SUMS and build provenance](https://github.com/0xaditya-sys/cogbot-engine/releases/tag/v0.16.0). Extract the entire ZIP into a new directory. Open `Cogbot.exe` and keep the other files and folders beside it. The executable is unsigned. The app bundles Electron and the portable Python engine. Bring a local model server or hosted model credentials. Git and Docker are separate tools for version control and isolated test execution.
 
 Select a project at first launch. Cogbot remembers recent folder paths, zoom and cursor preference in the current Windows profile. Subsequent launches reopen the last available project. Ctrl+O opens another project in its own window. Ctrl+B toggles the sidebar. Ctrl+, opens Settings. Ctrl+Plus and Ctrl+Minus zoom the workspace. Ctrl+0 resets zoom. F11 toggles full screen.
 
@@ -24,7 +24,14 @@ python -I cogbot/start.py desktop --lite --repo "/path/to/project"
 
 Web mode opens the browser on a random loopback port. Use `--no-open` in web mode to print the URL, or `--listen-port 8160` to pin the dashboard port. Keep the link private. Its fragment grants access to project data and approval actions for this launch. Stop the server with Ctrl+C. Desktop mode opens a dedicated Electron window. Closing the window stops its local workspace server.
 
-**Full Hermes** — Install from this branch with `python -I cogbot/install.py`, confirm `cogbot --version` shows 0.15.0, then run `cogbot web` or `cogbot` inside your project. For the installed `cogbot desktop` command, set `COGBOT_DESKTOP_PATH` to the absolute path of the desktop executable. The release installers below follow the latest stable tag. For a portable-only installation use `python -I cogbot/install.py --lite` and keep `--lite` on launch commands.
+**Full Hermes** — Install from this branch with `python -I cogbot/install.py`, confirm `cogbot --version` shows 0.16.0, then run `cogbot web` or `cogbot` inside your project. For the installed `cogbot desktop` command, set `COGBOT_DESKTOP_PATH` to the absolute path of the desktop executable. The release installers below follow the latest stable tag. For a portable-only installation use `python -I cogbot/install.py --lite` and keep `--lite` on launch commands.
+
+## What changed in 0.16
+
+- Stage a move or deletion from the file editor. A move proposes updates to directly resolved Python and relative JavaScript or TypeScript imports. Review both the old and new paths. Source files stay in place until you apply.
+- Open Agents → Configure tests to choose a detected command, a local image and an optional independent reviewer on the same provider. Under Autonomous task settings you can adjust timeouts, rounds and retrieval budget.
+- In Agents → Plan and evidence, compare the baseline with each verification round. A baseline failure does not waive any tests. A verified result still requires a successful full configured command.
+- After an interrupted apply, restart in the same project and choose Recover interrupted apply under Review changes. Confirm the reverse diff only after checking the files.
 
 ## Desktop workflow
 
@@ -35,7 +42,7 @@ Web mode opens the browser on a random loopback port. Use `--no-open` in web mod
 5. **Terminal** — Ctrl+backtick opens the terminal. A one-off command needs approval and runs in a fresh copy. Start shell approves an interactive session in a separate offline Docker container for up to one hour. Its working directory, environment and files persist across commands. It sees the proposal at launch. Restart the shell to pick up further edits. Enter sends a line, Ctrl+C interrupts and End shell discards the container. Use a Linux image with `sh`, `tar`, `sleep` and either util-linux `script` or Python 3. Full-screen terminal applications need an external terminal. Never enter credentials. The optional host sandbox has no persistent shell and runs individual commands with your OS permissions.
 6. **Browser preview** — Start a trusted development server separately. Use the globe in the desktop toolbar to open its local HTTP address on a port above 1023. The isolated view allows the selected origin and its matching development WebSocket. Check the HTTP response, console error count and failed requests. External resources are blocked. The view shows the running server, so unapplied changes on disk are invisible to it.
 7. **GitHub** — The GitHub panel supports local branch operations, commit of the latest applied batch, undo, and public issue import. Git hooks may run. Push the reviewed branch yourself. With GitHub CLI installed and authenticated, Create draft opens a draft PR after approval. Refresh checks or use `/ci` to inspect the open, same-repository PR at the current commit. Watch CI checks that PR every 45 seconds for up to one hour while the window stays open. Failed checks can prompt a repair when a model and tests are configured.
-8. **CI repair** — Repair failing checks or `/fix-ci` requires a clean working tree. Approval covers a local reproduction and up to four subsequent Docker verification runs. Check names and relevant local test output can go to the model. Remote logs and remote commands are never executed. If local tests already pass, the task stops for review. Review and apply the proposed fix, commit it and push when ready. No automatic merge.
+8. **CI repair** — Repair failing checks or `/fix-ci` requires a clean working tree. Approval covers a local reproduction and the verification budget shown in the prompt. Check names and relevant local test output can go to the model. Remote logs and remote commands are never executed. If local tests already pass, the task stops for review. Review and apply the proposed fix, commit it and push when ready. No automatic merge.
 
 ## Personal commands
 
@@ -186,6 +193,28 @@ cogbot --test python -m unittest discover
 
 After reviewing the report, type `verify` at the separate prompt to approve the displayed command. Cogbot tests the proposal in a disposable network-disabled Docker copy. A failing command can trigger up to two more model turns and reruns, with a maximum of three test runs. It stops on a pass, a repeated proposal or withheld sensitive output. It never uses a command from the issue. Logs and snippets may be sent to your model. A passing check only establishes what that command actually tested.
 
+## Configure an autonomous run
+
+Use `/detect` to inspect package roots, languages, framework hints, dependencies and possible test commands. Detection reads manifests as data. It can recognize Python unittest and pytest, npm test scripts, Go modules and Cargo projects. Check the suggestion and supply an installed image that contains the test runner and project dependencies. Multiple candidates require an explicit choice. Test scripts can execute code from the project inside the offline Docker container.
+
+For example, with two locally installed Ollama models and a prepared Python project image, run the following command.
+
+```sh
+cogbot --provider ollama --model qwen3.5:9b --review-model gemma4:e4b --image project-tests:local --task-minutes 90 --test-timeout 240 --rounds 5 --context-chars 3200 --test auto
+```
+
+Replace the example image with your own. Use an explicit command such as `--test python -m pytest -q` to override discovery. Keep the test argument last. If tests are omitted, the proposal remains unverified. The reviewer uses a separate read-only inference turn, with the same selected provider. Hosted models may charge for both roles.
+
+| Option | Default | Scope |
+|---|---|---|
+| `--task-minutes` | 120 | 1–1440 minutes per launch or resume, checked between calls |
+| `--test-timeout` | 300 | 1–3600 seconds per command |
+| `--rounds` | 4 | 1–12 final verification rounds, including the initial proposal |
+| `--context-chars` | 4800 | 400–32000 characters of additional repository evidence, independent of model context size |
+| `--review-model` | Editor model | Optional reviewer ID on the same connection |
+
+When you resume or collect a task, reuse the model, reviewer, project, image, command and budget settings. A stopped task waits for your approval before resuming. Cogbot will not install missing dependencies or run a different image on its own.
+
 ## Autonomous tasks
 
 Start in code mode with a selected model and no pending edits. To check a Python project, start Docker with Linux containers and prepare the test image. Choose an image with your dependencies installed. Put `--test` last.
@@ -211,11 +240,11 @@ For a detached local job use `/background` instead of `/auto`. You can exit the 
 /collect ID
 ```
 
-- Write separate sentences or lines for independently testable requirements. Cogbot keeps the original goal, splits it into up to 24 items and asks the model for up to six ordered steps with acceptance checks. If the plan omits an item or cannot be parsed, it groups the original items in order. You can inspect the plan, progress, file count and evidence with `/task ID`.
+- Write separate sentences or lines for independently testable requirements. Cogbot keeps the original goal, splits it into up to 24 items and asks the model for up to 48 dependency-ordered steps with acceptance checks. If the plan omits an item or cannot be parsed, it groups the original items in order. You can inspect the plan, progress, file count and evidence with `/task ID`.
 - Steps share one pending proposal. The model has file tools only. It cannot select the test command, invoke the host terminal or apply its changes. Existing recognized test inputs have the same protection as in `/solve`. With full Hermes and Ollama, short projects under 6,000 characters can provide the entire filtered snapshot for structured planning and review. On larger projects, directly name up to four existing files and relevant functions to help Cogbot select focused excerpts. If a target has no usable excerpt, Cogbot falls back to file tools.
-- With `--test`, type `auto` to approve the displayed command for up to four isolated Docker runs. Each runs on the combined proposal with networking disabled. Hosted models also require confirmation and may charge for input and output. Failure details can go to the model. Host test mode is disabled for autonomous tasks.
-- A separate read-only turn checks each item. A supported item needs a positive model assessment plus a path and changed line ID or an exact added line. Cogbot resolves the citation against the pending diff. For a single identified function pair, a requirement explicitly naming the public API needs evidence from the caller, and a core requirement needs evidence from the implementation. Failed tests are flagged even when the reviewer has cited source. When tests pass and the only problem is missing evidence, Cogbot can use its next repair turn for read-only review. It also shows the reviewer which planned files remain untouched. Missing or ambiguous evidence stays unresolved. The reviewer uses the same model and can be wrong. A matching line only establishes that the cited change exists. Check behavior with relevant tests.
-- Cogbot can attempt three repairs using test failures, nearby code, unresolved requirements and caller impact. It stops on repeated proposals and retains the best reviewed candidate, favoring passing tests. One launch or continuation allows up to 21 model turns of at most 12 steps each, also bounded by `--steps`. A two-hour time limit is checked between calls. The worker's usage is separate from the interactive process.
+- With `--test`, type `auto` to approve the displayed command for the displayed budget. Cogbot starts with a baseline, checks intermediate steps and runs the configured full command at final verification. For recognized simple pytest, unittest, node --test and go test ./... commands it can select affected tests through the dependency graph before the full run. Other commands use the full suite. Networking stays disabled. Hosted models also require confirmation and may charge for input and output. Failure details can go to the model. Host test mode is disabled for autonomous tasks.
+- A separate read-only turn checks each item. A supported item needs a positive model assessment plus a path and changed line ID or an exact added line. Cogbot resolves the citation against the pending diff. For a single identified function pair, a requirement explicitly naming the public API needs evidence from the caller, and a core requirement needs evidence from the implementation. Failed tests are flagged even when the reviewer has cited source. When tests pass and the only problem is missing evidence, Cogbot can use its next repair turn for read-only review. It also shows the reviewer which planned files remain untouched. Missing or ambiguous evidence stays unresolved. Any reviewer can be wrong. A matching line only establishes that the cited change exists. Check behavior with relevant tests.
+- By default Cogbot can attempt three repairs using test failures, nearby code, unresolved requirements and caller impact. It stops on repeated proposals and retains the best reviewed candidate, favoring passing tests. No-op implementation steps, repeated failures or regressions can trigger replanning. Each model turn has at most 12 tool steps, also bounded by `--steps`. The prompt shows the upper bound on model turns and test commands. The worker's usage is separate from the interactive process.
 - `ready` means the specified command passed, static checks reported no blocking issue and the reviewer supplied evidence for every item. `untested` means the review found support but no test command ran. `needs-review` means some checks remain unresolved. A passing suite only covers what it tested. Review every diff before applying.
 - Use `/cancel ID` to request a stop between calls. Use `/continue ID` in the foreground to resume from a completed turn after cancellation, interruption or a provider failure. Approvals expire at the end of the run. A stopped partial proposal can be inspected with `/collect ID`. Collection rechecks the branch, HEAD, readable snapshot, provider, model, runtime, port, project scope, Docker image and test command. Start fresh if the project changed.
 - Tasks are stored as local plain JSON under `~/.cogbot/tasks` by project, up to 4 MiB per task. They include the goal, plan, assessments and full pending file contents. A working session key is passed to the detached worker over a pipe. The checkpoint does not store keys, approvals or raw test logs. Sensitive text can still appear in source or summaries. `--no-save` disables these task commands. `/delete-task ID` removes a stopped task after confirmation. Chat and undo records are separate.
@@ -244,7 +273,7 @@ Cogbot checks all worker edits in one batch, including syntax and cross-file com
 Responses stream as they arrive in both runtimes. Use `cogbot --no-stream` to display complete answers. Some model servers return a single response even when streaming is requested. The default Hermes runtime manages its own provider transport.
 
 1. Try `/index handleLogin` to find matching paths and declarations. Ask a focused question about an implementation and its tests. Cogbot supplies a small list of relevant filenames, symbols and line numbers with the request. The model can query the index again and read individual files.
-2. In code mode, ask for a multi-file fix. Cogbot can stage exact unified diffs with several hunks and new files. Invalid context or an excluded path rejects the entire proposed patch. Renames, file deletions and binary patches are unsupported. Use `/diff` before approving.
+2. In code mode, ask for a multi-file fix. Cogbot can stage exact unified diffs with several hunks and new files. Invalid context or an excluded path rejects the entire proposed patch. Use `/move OLD NEW` or `/delete PATH` in code mode for separate structural operations. Quote move paths with spaces. Review `/diff` and `/impact`. The model can use `cog_move`. Dynamic imports, complex aliases, package re-exports, case-only renames and binary files can require manual changes. The automated editor refuses to rewrite protected existing tests. Use `/diff` before approving.
 3. Exit with `/exit`. Run `cogbot --resume` from the same project to open the latest checkpoint, or use `/sessions` and `/resume ID` inside the CLI. You can also run `cogbot --resume ID`. Use the same provider, model, local port and untracked-file setting. If a pending file changed on disk, restoration stops and keeps the old checkpoint.
 4. Check the restored diff, then use `/apply` and type `apply`. Resuming grants no tool approvals and writes no project files. Use `/new` to keep the saved session and start a separate conversation.
 
@@ -333,7 +362,7 @@ Check the configuration before approving startup. Each MCP invocation needs anot
 
 ## Project boundaries and testing
 
-In a Git checkout the nearest repository root is used, even from a nested directory. Tracked UTF-8 working copies are included by default. Use `cogbot --include-untracked` to add non-ignored untracked files. In a folder without Git, Cogbot uses the current directory, omitting hidden files and folders, common build folders and nested repositories. It skips links, binary files, common secret paths and suspected embedded credentials. Limits are 512 KiB per file and 32 MiB of total text. Use `--repo PATH` to select another project.
+In a Git checkout the nearest repository root is used, even from a nested directory. Tracked UTF-8 working copies are included by default. Use `cogbot --include-untracked` to add non-ignored untracked files. In a folder without Git, Cogbot uses the current directory, omitting hidden files and folders, common build folders and nested repositories. It skips links, binary files, common secret paths and suspected embedded credentials. The per-file text limit is 2 MiB. Startup scans and filters eligible files. Files larger than 512 KiB and text beyond the 32 MiB eager budget use a content fingerprint and load on access. Full indexing, test snapshots and broad queries can materialize all accepted text. Large repositories still need enough RAM and Docker temporary storage. Interactive sessions cache parsed symbols and call metadata in a per-project SQLite database under `~/.cogbot/projects`. Reopening a project checks file content and parser availability before reuse. Use `--no-save` to disable this cache. Use `--repo PATH` to select another project.
 
 These file filters apply to Cogbot's project tools. Hermes can also load project context files such as AGENTS.md. Open trusted projects only.
 
@@ -350,7 +379,7 @@ Use `/solve TASK` in code mode and type `solve` to authorize one Docker test com
 
 Type `/sandbox` to check the exact command. In code mode, type `/fix 2` and confirm with `fix`. Cogbot runs the test and may send the last part of failure output to your model. It can propose up to two repairs and rerun the same test after each. The default is three repair attempts, with a maximum of five. Repeated proposals stop the loop. Changes remain pending. Inspect the implementation and tests in `/diff` before `/apply`.
 
-Use `--image NAME` before `--test` to select an already installed Linux image with your dependencies, `/bin/sh` and `tar`. Keep `--test` last. Docker runs with networking disabled, a read-only root, temporary writable storage, no host project mounts, a non-root user and a 90-second command timeout. The filtered snapshot includes pending changes. Dependencies, ignored assets and build outputs may be unavailable. Install a trusted image with all required dependencies in advance. Cogbot never automatically pulls an image or falls back to host execution.
+Use `--image NAME` before `--test` to select an already installed Linux image with your dependencies, `/bin/sh` and `tar`. Keep `--test` last. Docker runs with networking disabled, a read-only root, temporary writable storage, no host project mounts, a non-root user and a configurable command timeout of 300 seconds by default. The filtered snapshot includes pending changes. Dependencies, ignored assets and build outputs may be unavailable. Install a trusted image with all required dependencies in advance. Cogbot never automatically pulls an image or falls back to host execution.
 
 Outside the repair loop, code mode can request individual terminal commands or the predefined test. Each requires `run` approval. **Explicitly choosing `--sandbox host` runs approved commands with your OS permissions and network access** in a temporary copy. The automatic repair loop requires Docker. Browser, MCP, Git and language-server operations have separate host permissions.
 
@@ -364,13 +393,15 @@ Cogbot recognizes common pytest, unittest, Go and Rust test identifiers in the c
 
 When a configured check fails, `/fix`, `/solve`, `/auto` and verified issues can use Python tracebacks, TypeScript and C# locations, Rust diagnostic arrows and common Go or GCC-style errors. Cogbot maps locations only to readable snapshot paths, including pending edits. Where static call resolution succeeds it shows the caller and matching declaration together. This does not install or start any compiler. Configure your own test or build command and Docker image.
 
+The graph also follows local npm packages and simple literal HTTP client calls across JavaScript or TypeScript and Python or Node services. Static checks flag removed route and method pairs, incompatible primitive literals at resolved Python calls and stale module imports. Computed paths, middleware, overloaded functions and dynamic dispatch need runtime verification.
+
 Python batches also check for formerly defined names that become unresolved globals after a proposed edit. Dynamic bindings, decorators, conditional definitions and language-specific runtime behavior can still require manual review.
 
 ### Language intelligence
 
 Install a trusted server on PATH outside your project. Supported choices include Pyright, pylsp, TypeScript Language Server, clangd, rust-analyzer and gopls. Type `/lsp` for names and syntax, then `/lsp on pyright` and approve the displayed executable. Try `/lsp symbols src/main.py`, `/lsp hover src/main.py 12 8`, `/lsp definition src/main.py 12 8`, `/lsp references src/main.py 12 8` or `/lsp diagnostics src/main.py`. Input positions start at 1. Raw LSP result positions start at 0.
 
-While enabled the model may also request these queries. Each query uses a fresh filtered snapshot, including proposed changes. Results depend on the server, language, available dependencies and project configuration. Servers run on the host and may load plugins. Use trusted projects only. `/lsp off` disables the integration.
+While enabled the model may also request these queries. Queries reuse the approved language server process for identical snapshots. The next query restarts it on a changed snapshot, including proposed edits. Results depend on the server, language, available dependencies and project configuration. Servers run on the host and may load plugins. Use trusted projects only. `/lsp off` disables the integration.
 
 ### Git and undo
 
@@ -378,7 +409,7 @@ Use `/git` for local status and `/branch` to list branches. From a clean working
 
 Each apply saves original file contents and resulting file hashes in plain JSON under `~/.cogbot/undo`. `--no-save` keeps undo in process memory. Type `/undo`, review the reverse changes and confirm with `undo`. Newly created files in that batch will be removed. A changed file, branch or HEAD blocks restoration. A successful commit or undo consumes that checkpoint. Chat deletion is independent of file checkpoints. Review or remove older backup files separately when necessary.
 
-The save operation checks for stale files first. Replacement is atomic per file. Cogbot prepares recovery copies and attempts to roll back earlier writes if a later write fails. It preserves detected concurrent changes and reports paths that need manual recovery. A process crash or power loss can still leave a partial batch. Review `git diff` and `git status` including new files. No automatic commits or pushes.
+The save operation checks for stale files first. Replacement is atomic per file. Cogbot prepares recovery copies and attempts to roll back earlier writes if a later write fails. It preserves detected concurrent changes and reports paths that need manual recovery. If the process stops midway, `/recover` uses the saved journal to propose a rollback. It refuses unknown file contents or a changed Git revision. This requires session storage and applies to reviewed batches. Power loss, damaged storage or concurrent changes may still require manual recovery. Review `git diff` and `git status` including new files. No automatic commits or pushes.
 
 ## Development
 
