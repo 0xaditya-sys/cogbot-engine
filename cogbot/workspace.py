@@ -159,7 +159,15 @@ class Workspace:
             total += len(data)
 
     def files(self):
-        return self.base | self.edits
+        if not self.edits:
+            return self.base.copy()
+        return {p: s for p, s in (self.base | self.edits).items() if s is not None}
+
+    def remove(self, name):
+        checked_path(self.root, name)
+        if name not in self.base or self.edits.get(name, True) is None:
+            raise ValueError("Expected an existing source file.")
+        self.edits[name] = None
 
     def index(self):
         with self.lock:
@@ -230,8 +238,10 @@ class Workspace:
         for name, after in sorted(self.edits.items()):
             before = self.base.get(name, "")
             lines = difflib.unified_diff(
-                before.splitlines(True), after.splitlines(True),
-                "a/" + name if name in self.base else "/dev/null", "b/" + name)
+                before.splitlines(True), (after or "").splitlines(True),
+                "a/" + name if name in self.base else "/dev/null", "b/" + name if after is not None else "/dev/null")
+            if after is None and not before:
+                lines = ["--- a/" + name + "\n", "+++ /dev/null\n", "-[empty file]\n"]
             yield name, [line if line.endswith("\n") else line + "\n\\ No newline at end of file\n"
                          for line in lines]
 
@@ -256,6 +266,8 @@ class Workspace:
                 tmp = Path(fp.name)
                 temps.append(tmp)
                 fp.write(content.encode())
+                fp.flush()
+                os.fsync(fp.fileno())
             if mode is not None:
                 tmp.chmod(mode)
             return tmp
@@ -272,19 +284,33 @@ class Workspace:
                 if name in self.base:
                     mode = stat.S_IMODE(path.stat().st_mode) & 0o777
                     backups[name] = stage(path, self.base[name], mode)
-                pending[name] = stage(path, content, mode)
-            for name, tmp in pending.items():
+                elif name in getattr(self, "restore_modes", {}):
+                    mode = self.restore_modes[name] & 0o777
+                elif content is not None:
+                    sources = [n for n, value in self.edits.items()
+                               if value is None and self.base[n] == content]
+                    if len(sources) == 1:
+                        mode = self.validate(sources[0]).stat().st_mode & 0o777
+                pending[name] = None if content is None else stage(path, content, mode)
+            for name, tmp in sorted(pending.items(), key=lambda pair: pair[1] is None):
                 path = self.validate(name)
-                if name in backups:
+                if tmp is None:
+                    path.unlink()
+                elif name in backups:
                     os.replace(tmp, path)
                 else:
                     os.link(tmp, path)
                 written.append(name)
+                if tmp is not None and name not in backups:
+                    tmp.unlink()
         except (OSError, ValueError, KeyboardInterrupt) as exc:
             conflicts = []
             for name in reversed(written):
                 try:
                     path = checked_path(self.root, name)
+                    if self.edits[name] is None:
+                        os.link(backups[name], path)
+                        continue
                     if (not path.is_file() or path.stat().st_size > MAX_FILE
                             or path.read_bytes() != self.edits[name].encode()):
                         raise ValueError("Concurrent edit")
@@ -310,6 +336,10 @@ class Workspace:
                     pass
         for name in self.edits:
             self.cache.pop(name, None)
-        self.base.update(self.edits)
+        for name, content in self.edits.items():
+            if content is None:
+                self.base.pop(name, None)
+            else:
+                self.base[name] = content
         self.edits.clear()
         return written

@@ -184,7 +184,7 @@ def dangling_calls(work):
         idx = work.index()
         removed = []
         for path in sorted(work.edits):
-            if path not in work.base or PurePosixPath(path).suffix not in syntax.GRAMMARS:
+            if path not in idx.units or path not in work.base or PurePosixPath(path).suffix not in syntax.GRAMMARS:
                 continue
             unit = idx.units[path]
             if unit.parser != "tree-sitter":
@@ -213,6 +213,8 @@ def dangling_calls(work):
         findings = []
         calls, deps = idx.calls(), idx.dependencies()
         for path, expr, origin, name in sorted(references):
+            if path not in idx.units:
+                continue
             unit = idx.units[path]
             for scope, current, line in unit.calls:
                 if current == expr and calls.resolve(deps, path, unit, scope, expr) is None:
@@ -225,7 +227,8 @@ def dangling_calls(work):
 
 def findings(work):
     from .semantics import changed_calls
-    return broken(work) + dangling_calls(work) + changed_calls(work) + missing_exports(work)
+    from .refactor import orphaned
+    return orphaned(work) + broken(work) + dangling_calls(work) + changed_calls(work) + missing_exports(work)
 
 
 def module_exports(source):
@@ -245,7 +248,7 @@ def missing_exports(work):
     """Report existing ES imports that lose a named export, including aliased imports."""
     import re
     from .dependencies import JS
-    changed = [p for p in work.edits if p.endswith(JS) and p in work.base]
+    changed = [p for p in work.edits if p.endswith(JS) and p in work.base and work.edits[p] is not None]
     if not changed:
         return []
     deps = work.index().dependencies()

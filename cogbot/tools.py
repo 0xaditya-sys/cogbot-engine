@@ -29,6 +29,7 @@ def schemas(mode, test):
     if mode == "code":
         result.append(dict(name="cog_batch", parameters=parameters(),
                            description="Stage 1-12 ordered, exact path/old/new replacements together across files. All revert on any error."))
+        result.append(schema("cog_move", "Stage a file move and static import updates. Use empty destination to delete an existing file. Always review affected callers.", path="string", destination="string"))
         result.append(schema("cog_patch", "Stage one unified diff across files. Use --- a/path (or --- /dev/null for creation), +++ b/path, exact @@ -start,count +start,count @@ hunks with context. No renames or deletions.", patch="string"))
         result.append(schema("cog_edit", "Propose replacing one unique exact string, preserving line endings. Use empty old only to create a file. Success means staged for human review.", path="string", old="string", new="string"))
         if test:
@@ -73,24 +74,24 @@ class Tools:
                     elif fields[k]["type"] != "array" and not isinstance(v, str):
                         raise ValueError("Expected a string.")
                 ui.activity(name, args.get("path") or args.get("query", ""))
-                if name in ("cog_edit", "cog_patch", "cog_batch"):
+                if name in ("cog_edit", "cog_patch", "cog_batch", "cog_move"):
                     before = self.work.edits.copy()
                     try:
                         output = self.execute(name, **args)
                         if before == self.work.edits:
                             raise ValueError("No change. Replace the original text with different text.")
                         if self.write_scope is not None and any(
-                                p not in self.write_scope and self.work.edits.get(p) != before.get(p)
+                                p not in self.write_scope and self.work.edits.get(p, False) != before.get(p, False)
                                 for p in before.keys() | self.work.edits.keys()):
                             raise ValueError("Outside this editor's file assignment.")
                         if self.guard_tests:
                             for path in before.keys() | self.work.edits.keys():
                                 if (path in self.work.base or path in before) and protected(path, self.guard_tests):
-                                    if self.work.edits.get(path) != before.get(path):
+                                    if self.work.edits.get(path, False) != before.get(path, False):
                                         raise ValueError(f"Test input {path} is protected during repairs. Edit the implementation.")
                         for path, new in self.work.edits.items():
                             old = before.get(path, self.work.base.get(path))
-                            if old != new:
+                            if new is not None and old != new:
                                 check_python(path, old, new)
                                 check_syntax(path, old, new)
                                 if name == "cog_batch":
@@ -119,6 +120,9 @@ class Tools:
             if kind == "find" and _:
                 return index.find(query) or "No semantic matches."
             return index.search(args["query"]) or index.find(args["query"]) or "No matches. Try cog_search."
+        if name == "cog_move":
+            from .refactor import move
+            return move(self.work, **args)
         if name == "cog_batch":
             return stage_batch(self.work, args["edits"])
         if name == "cog_patch":

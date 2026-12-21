@@ -109,10 +109,10 @@ class TaskTests(unittest.TestCase):
         def model(tools, opts, prompt):
             return self.model(tools, opts, prompt).replace("x * 2", "2 * x") if "return 2 * x" in prompt else self.model(tools, opts, prompt)
         with patch.object(engine, "portable", side_effect=model), patch.object(runner, "authorize") as approve, \
-                patch.object(runner, "execute", side_effect=[(1, 'File "price.py", line 2\nfailed'), (0,"ok")]) as tests:
+                patch.object(runner, "execute", side_effect=[(0, "baseline"), (0, "step"), (1, 'File "price.py", line 2\nfailed'), (0,"ok")]) as tests:
             self.chat.handle("/auto " + GOAL)
         self.assertEqual(approve.call_count, 1)
-        self.assertEqual(tests.call_count, 2)
+        self.assertEqual(tests.call_count, 4)
         self.assertIn("price.py lines 1", self.prompts[-2])
         self.assertTrue(all(call.kwargs["approved"] for call in tests.call_args_list))
         target, state = self.record()
@@ -128,7 +128,7 @@ class TaskTests(unittest.TestCase):
         with patch.object(engine, "portable", side_effect=model) as agent, patch.object(runner, "authorize"), \
                 patch.object(runner, "execute", return_value=(0, "ok")) as tests:
             self.chat.handle("/auto " + GOAL)
-        self.assertEqual(tests.call_count, 1)
+        self.assertEqual(tests.call_count, 3)
         self.assertEqual(agent.call_count, 5)
         self.assertEqual(agent.call_args.args[1].mode, "plan")
         self.assertEqual(self.record()[1]["status"], "ready")
@@ -142,9 +142,9 @@ class TaskTests(unittest.TestCase):
                 return "No edits"
             return self.model(tools, opts, prompt)
         with patch.object(engine, "portable", side_effect=model), patch.object(runner, "authorize"), \
-                patch.object(runner, "execute", side_effect=[(0,"ok"), (1,"failed")]) as tests:
+                patch.object(runner, "execute", side_effect=[(0,"baseline"), (0,"step"), (0,"ok"), (1,"failed")]) as tests:
             self.chat.handle("/auto " + GOAL)
-        self.assertEqual(tests.call_count, 2)
+        self.assertEqual(tests.call_count, 4)
         _, state = self.record()
         self.assertEqual((state["status"], state["test"]), ("needs-review", 0))
         self.assertIn("x * 2", self.chat.work.edits["price.py"])

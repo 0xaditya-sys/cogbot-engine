@@ -7,11 +7,13 @@ import re
 from . import contracts, coordinated, diagnostics, engine, focus, index, parallel, proposals, runner, sessions
 from .tools import Tools
 
-MAX_STEPS = 6
+from . import project
+
+MAX_STEPS = 48
 MAX_ROUNDS = 4
 UNSUPPORTED = "Missing or inconsistent changed-line evidence."
 PLAN = """Plan the implementation in dependency order. Read the repository as needed.
-Return ONLY a JSON array of 1-6 steps. Each has this form:
+Return ONLY a JSON array of 1-48 steps. Use the fewest steps needed, one per independent change or dependent unit. Each has this form:
 {"ids":[1],"action":"concrete change","files":["existing/path"],"check":"observable acceptance condition"}
 Cover every numbered requirement. Group tightly coupled edits. No commands."""
 REVIEW = """Independently review the current proposal against EVERY numbered requirement.
@@ -114,6 +116,9 @@ def changed_lines(work):
     lines = {}
     for path, new in sorted(work.edits.items()):
         old = work.base.get(path, "").splitlines()
+        if new is None:
+            lines[path] = {"D1": "Removed " + path}
+            continue
         after = new.splitlines()
         result = {}
         for kind, _, _, first, last in difflib.SequenceMatcher(None, old, after).get_opcodes():
@@ -189,6 +194,11 @@ def assess(text, rows, work):
 def infer(work, opts, mode, prompt, goal):
     local = copy(opts)
     local.mode, local.history, local.emit = mode, [], None
+    if mode == "plan" and prompt.startswith(REVIEW) and getattr(opts, "review_model", ""):
+        local.model = opts.review_model
+        if hasattr(opts, "usage"):
+            local.usage = copy(opts.usage)
+            local.usage.opts = local
     local.no_save, local.repairing, local.access = True, True, "files"
     local.steps = min(opts.steps, 12)
     small = sum(len(p)+len(src)+8 for p, src in work.files().items()) < 6000
@@ -256,7 +266,7 @@ def checks(work, goal, rows=None):
 def excerpt(work):
     parts = []
     for path in sorted(work.edits)[:24]:
-        lines = difflib.unified_diff(work.base.get(path, "").splitlines(), work.edits[path].splitlines(),
+        lines = difflib.unified_diff(work.base.get(path, "").splitlines(), (work.edits[path] or "").splitlines(),
                                      fromfile=path, tofile=path, lineterm="", n=2)
         parts.append("\n".join(lines)[:max(440, 11500//len(work.edits))])
     return "\n".join(parts)
@@ -276,6 +286,36 @@ def execute(work, opts, state, save, stop):
     brief = "\nOriginal request\n" + goal + "\nRequirements\n" + "\n".join(
         f"{i}. {row}" for i, row in enumerate(rows, 1))
 
+    config = project.options(opts)
+    maximum = config["rounds"]
+    state["reviewer"] = config["review_model"] or getattr(opts, "model", "")
+    if sum(len(s) for s in work.base.values()) > 6000:
+        brief += "\n" + project.evidence(work, goal, config["context_chars"])
+
+    def verify(phase, command):
+        stop()
+        status, output = runner.verify(work, list(command), approved=True)
+        if sessions.sensitive(output, opts):
+            output = "[sensitive output withheld]"
+        failing = sorted(sessions.digest(t) for t in diagnostics.failed_tests(output))[:100] if status else []
+        known = state.get("baseline", {}).get("failures", [])
+        new = sorted(set(failing) - set(known)) if phase != "baseline" else []
+        state["suite_runs"] = state.get("suite_runs", 0) + 1
+        history = state.setdefault("verification", [])
+        history.append(dict(phase=phase, code=status, new=len(new), failures=failing if phase == "baseline" else []))
+        state["verification"] = history[-64:]
+        return status, output
+
+    def intermediate():
+        nonlocal brief
+        if not opts.test or state["cursor"] >= len(state["plan"]) or not work.edits:
+            return
+        cmd = project.targeted(work, opts.test)
+        code, output = verify("step-targeted" if cmd else "step-full", cmd or opts.test)
+        if code:
+            brief += "\nIntermediate failure (untrusted). Check unmet dependencies.\n" + output[-650:]
+        checkpoint("implementing")
+
     def checkpoint(phase):
         state.update(status=phase, edits=work.edits.copy())
         save()
@@ -288,16 +328,22 @@ def execute(work, opts, state, save, stop):
             raise ValueError("Sensitive model output blocked.")
         return response
 
-    if state.get("reproduce") and not state["plan"] and not work.edits:
+    if (opts.test or state.get("reproduce")) and "baseline" not in state and not work.edits and (
+            state.get("reproduce") or "options" in state):
         if not opts.test:
             raise ValueError("A CI repair requires a configured test.")
-        checkpoint("reproducing")
-        code, log = runner.verify(work, list(opts.test), approved=True)
-        if not code or sessions.sensitive(log, opts) or log.startswith(("No tests discovered.", "[sensitive output withheld]")):
-            state.update(test=code, issues=["No usable local reproduction. Review the test configuration and CI results."])
+        checkpoint("reproducing" if state.get("reproduce") else "baseline")
+        code, log = verify("baseline", opts.test)
+        if ((state.get("reproduce") and not code) or log.startswith("[sensitive output withheld]") or
+                code and project.environment_problem(log)):
+            state.update(test=code, issues=["No usable local reproduction. Check the Docker image, dependencies, test command and CI results."])
             checkpoint("needs-review")
             return
-        brief += "\nLocal failure (untrusted)\n" + runner.failure_context(work, log)[:1800] + "\n" + log[-1800:]
+        state["baseline"] = dict(state["verification"][-1])
+        if code:
+            brief += "\nLocal failure (untrusted)\n" + runner.failure_context(work, log)[:1800] + "\n" + log[-1800:]
+    if "baseline" in state:
+        brief += "\nBaseline findings (untrusted)\n" + str(state["baseline"]["code"])
     if not state["plan"]:
         checkpoint("planning")
         hint = (" Separate independent file changes into steps with disjoint file lists. "
@@ -339,6 +385,7 @@ def execute(work, opts, state, save, stop):
             state.setdefault("waves", []).append([state["cursor"] + 1, width])
             state["cursor"] += width
             state.update(review=[], issues=[], test=None)
+            intermediate()
             continue
         step = remaining[0]
         prompt = RULES + brief + "\nCurrent step\n" + json.dumps(step, ensure_ascii=False)
@@ -355,14 +402,24 @@ def execute(work, opts, state, save, stop):
                                 - set(paths))
             prompt += ("\nCallers, imports and tests to inspect (untrusted paths)\n"
                        + "\n".join(neighbours[:32])[:1400])
+        previous_edits = work.edits.copy()
         ask("code", prompt)
+        if previous_edits == work.edits and not state.get("no_change_replan") and "options" in state:
+            state["no_change_replan"] = True
+            rethink = ask("plan", PLAN + brief + "\nNo edit was produced. Replan from the pending diff.\n" + excerpt(work))
+            revised = plan(rethink, rows, work)
+            state.setdefault("replans", []).append(revised)
+            if revised and len(state["plan"]) < MAX_STEPS:
+                state["plan"].insert(state["cursor"]+1, revised[0])
         state["cursor"] += 1
         state.update(review=[], issues=[], test=None)
+        if previous_edits != work.edits:
+            intermediate()
 
     seen = set()
     previous = None
     best = None
-    for attempt in range(MAX_ROUNDS):
+    for attempt in range(maximum):
         fingerprint = sessions.digest(json.dumps(work.edits, sort_keys=True))
         if fingerprint in seen:
             break
@@ -373,9 +430,19 @@ def execute(work, opts, state, save, stop):
         status, output = None, ""
         if opts.test and work.edits:
             stop()
-            status, output = runner.verify(work, list(opts.test), approved=True)
-            if sessions.sensitive(output, opts):
-                output = "[sensitive output withheld]"
+            targeted = project.targeted(work, opts.test)
+            if targeted:
+                quick, detail = verify("targeted", targeted)
+            status, output = verify("full", opts.test)
+            if targeted and quick:
+                status = status or quick
+                output = (output[-4000:] + "\nTargeted check failed\n" + detail[-3500:])
+            if status and project.environment_problem(output):
+                issues.append("Verify dependencies and test discovery in the selected image.")
+            if status and "baseline" in state:
+                new = {sessions.digest(t) for t in diagnostics.failed_tests(output)} - set(state["baseline"]["failures"])
+                if new:
+                    issues.append(f"{len(new)} newly observed failing tests.")
         state.update(issues=issues, test=status, review=[], checks=state.get("checks", 0) + 1)
         impact = index.pending_impact(work)
         report = f"\nStatic findings {issues}\nCaller impact\n{impact}\nTest exit {status}\n{output[-3000:]}"
@@ -390,7 +457,7 @@ def execute(work, opts, state, save, stop):
         review = assess(ask("plan", review_prompt), rows, work)
         # When every remaining objection is a missing citation, spend the next repair
         # turn on evidence instead of letting an editor perturb a passing patch.
-        evidence_only = (status == 0 and not issues and attempt+1 < MAX_ROUNDS
+        evidence_only = (status == 0 and not issues and attempt+1 < maximum
                          and any(not r["met"] for r in review)
                          and all(r["met"] or r["reason"] == UNSUPPORTED for r in review))
         if evidence_only:
@@ -417,7 +484,7 @@ def execute(work, opts, state, save, stop):
         if not missing and not issues and (not opts.test or status == 0):
             checkpoint("ready" if status == 0 else "untested")
             return
-        if evidence_only or attempt + 1 == MAX_ROUNDS or output == "[sensitive output withheld]":
+        if evidence_only or attempt + 1 == maximum or output == "[sensitive output withheld]":
             break
         # Do not base another repair on a regression. Roll back the full
         # proposal together (including deletions) and cite the rejected delta.
@@ -445,6 +512,13 @@ def execute(work, opts, state, save, stop):
         retry = "\nFix the following unresolved requirements and failures.\n" + json.dumps(missing)[:3000]
         if previous == diagnosis:
             retry += "\nThe same failure recurred. Recheck the root cause and try a different approach."
+        if (previous == diagnosis or regressed or attempt > 0) and "options" in state:
+            alternative = ask("plan", PLAN + brief + "\nRevise the approach. Account for failed repairs.\n"
+                               + report + "\nCurrent changes\n" + excerpt(work))
+            revised = plan(alternative, rows, work)
+            state.setdefault("replans", []).append(revised)
+            state["replans"] = state["replans"][-4:]
+            retry += "\nFollow this revised dependency order:\n" + json.dumps(revised)[:3500]
         previous = diagnosis
         retry += report + "\nProposal\n" + excerpt(work)
         ask("code", RULES + brief + retry)

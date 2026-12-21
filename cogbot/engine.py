@@ -20,7 +20,7 @@ def instructions(mode):
            "review": "Read only. Review defensive controls, dependency hygiene, data handling "
                      "and secure defaults. Prioritize remediation and regression coverage.",
            "code": "Actually call cog_edit for a requested change. For small edits replace a short unique substring. "
-                   "Use cog_batch for related replacements across files or cog_patch for unified diffs. Source excerpts in user messages already count as reads. "
+                   "Use cog_move for file moves or deletions. Use cog_batch for related replacements across files or cog_patch for unified diffs. Source excerpts in user messages already count as reads. "
                    "If a tool errors, correct the arguments and retry. Use existing style. Add a regression "
                    "test when useful. Verify proposals and call cog_test if available. "
                    "Edits are proposals until the user confirms. Never claim they are saved."}[mode]

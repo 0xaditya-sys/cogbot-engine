@@ -160,7 +160,7 @@ def transaction_paths(work, goal):
         return ()
     if any(p not in work.base or test_path(p) for p in paths):
         return ()
-    if sum(len(p) + len(work.edits.get(p, work.base[p])) for p in paths) > 6000:
+    if sum(len(p) + len(work.edits.get(p, work.base[p]) or "") for p in paths) > 6000:
         return ()
     return paths
 

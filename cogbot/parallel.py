@@ -71,7 +71,7 @@ def edit_in_tree(child, work, opts, step, context):
     if sessions.sensitive([answer, child.edits], opts):
         raise ValueError("Sensitive worker output blocked.")
     return {p: child.edits.get(p) for p in child.edits.keys() | work.edits.keys()
-            if child.edits.get(p) != work.edits.get(p)}
+            if child.edits.get(p, False) != work.edits.get(p, False)}
 
 
 def implement(work, opts, steps, context, stop, progress=None):
@@ -93,6 +93,8 @@ def implement(work, opts, steps, context, stop, progress=None):
         if not result or not result.keys() <= set(step["files"]) or paths & result.keys():
             raise MergeRejected("Empty or conflicting parallel proposal. No worker edits merged.")
         for path, value in result.items():
+            if value is None:
+                raise MergeRejected("Run structural edits in dependency order.")
             if not isinstance(value, str) or runner.protected(path, opts.test or ()):
                 raise ValueError("Invalid worker proposal.")
             edits.append(dict(path=path, old=work.base[path], new=value))

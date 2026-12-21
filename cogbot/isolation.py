@@ -31,7 +31,7 @@ def isolated(work):
             changes.git(child, "-c", "core.hooksPath=" + str(root.parent / "empty-hooks"),
                         "read-tree", "HEAD")
             runner.snapshot(child, root)
-            for name in child.base:
+            for name in child.files():
                 if os.name != "nt" and os.access(work.root / name, os.X_OK):
                     (root / name).chmod(0o755)
             yield child

@@ -33,6 +33,7 @@ HELP = """
   /trace [PATH:]SYMBOL      Follow calls and callers up to three hops
   /impact [PATH]            Inspect dependencies or review pending edits
   /context TASK             Preview automatic source selection offline
+  /detect                   Inspect frameworks, dependencies and available suites
   /index [query]            Show indexed files and symbols
   /sessions  /resume [id]   List or reopen saved sessions in this project
   /new  /delete-session ID  Start fresh or delete a saved checkpoint
@@ -52,6 +53,8 @@ HELP = """
   /branch [name]            List branches or create and switch
   /switch NAME              Switch to a local branch
   /commit MESSAGE           Commit only the latest applied batch
+  /recover                  Roll back an interrupted apply after review
+  /move OLD NEW  /delete PATH  Stage a file move or removal
   /checkpoints  /undo       Inspect or undo the latest apply
   /lsp                      Configure a trusted language server
   /usage  /rates            Inspect tokens, context and USD estimates
@@ -137,6 +140,10 @@ class Session:
                               previous=None if force else self.work)
         self.work.sandbox = getattr(self.opts, "sandbox", "docker")
         self.work.image = getattr(self.opts, "image", runner.IMAGE)
+        self.work.test_timeout = getattr(self.opts, "test_timeout", 300)
+        if self.opts.test == ["auto"]:
+            from .project import command
+            self.opts.test = command(self.work)
         self.loaded = True
 
     def status(self):
@@ -267,7 +274,7 @@ class Session:
             print(runner.describe(self.work, opts.test or ["no predefined test"]))
         elif cmd == "/lsp":
             lsp.command(self, arg)
-        elif cmd in ("/git", "/branch", "/switch", "/commit", "/undo", "/checkpoints"):
+        elif cmd in ("/git", "/branch", "/switch", "/commit", "/undo", "/recover", "/checkpoints"):
             changes.command(self, cmd, arg)
         elif cmd == "/usage":
             print(safe_display(opts.usage.report()))
@@ -320,6 +327,18 @@ class Session:
                 from .focus import snippets
                 from .index import context
                 print(safe_display(snippets(self.work, arg) or context(self.work, arg) or "No matches."))
+        elif cmd in ("/move", "/delete"):
+            if self.opts.mode != "code":
+                raise ValueError("Use code mode for file changes.")
+            from .refactor import move
+            import shlex
+            path, destination = shlex.split(arg) if cmd == "/move" else (arg, "")
+            print(move(self.work, path, destination))
+            ui.show_diff(self.work)
+        elif cmd == "/detect":
+            from .project import analyze
+            import pprint
+            print(safe_display(pprint.pformat(analyze(self.work.base))))
         elif cmd == "/index":
             if not self.work.edits:
                 self.refresh()

@@ -78,7 +78,7 @@ class Parallel(unittest.TestCase):
                 engine, "portable", side_effect=fake), patch.object(runner, "execute", return_value=(0, "")) as test:
             session.handle("/parallel Update a.py. Update b.py.")
         confirm.assert_called_once()
-        test.assert_called_once()
+        self.assertEqual(test.call_count, 2)  # baseline and merged suite
         # Verify the original line endings survive on every host.
         self.assertEqual(session.work.edits, {p: self.work.base[p].replace("1", "2")
                                               for p in ("a.py", "b.py")})

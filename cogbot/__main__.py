@@ -37,6 +37,11 @@ def main(argv=None):
     parser.add_argument("--plain", action="store_true", help="Use simple line-based input and output.")
     parser.add_argument("--access", choices=("files", "ask"), help="Limit model tools to files or allow approved actions.")
     parser.add_argument("--steps", type=int, default=18)
+    parser.add_argument("--test-timeout", type=int, default=300, help="Seconds per verification command.")
+    parser.add_argument("--task-minutes", type=int, default=120)
+    parser.add_argument("--rounds", type=int, default=4, help="Verification rounds per attempt, 1-12.")
+    parser.add_argument("--context-chars", type=int, default=4800, help="Project evidence budget.")
+    parser.add_argument("--review-model", default="", help="Independent review model on this provider.")
     runtime = parser.add_mutually_exclusive_group()
     runtime.add_argument("--runtime", choices=["hermes", "portable"], default="hermes")
     runtime.add_argument("--lite", action="store_const", dest="runtime", const="portable",
@@ -62,6 +67,11 @@ def main(argv=None):
         return 0
     if opts.plain:
         os.environ["COGBOT_PLAIN"] = "1"
+    from . import project
+    try:
+        project.options(opts)
+    except ValueError as exc:
+        parser.error(str(exc))
     opts.keys = Keys()
     opts.usage = Usage(opts)
     if opts.provider not in engine.PROVIDERS or opts.runtime not in ("hermes", "portable"):
@@ -112,6 +122,9 @@ def main(argv=None):
     if not opts.task or not opts.model:
         parser.error("Provide a task and select a model via /settings or --model.")
     work.sandbox, work.image = opts.sandbox, opts.image
+    work.test_timeout = opts.test_timeout
+    if opts.test == ["auto"]:
+        opts.test = project.command(work)
     tools = Tools(work, opts.mode, opts.test)
     run = engine.hermes if opts.runtime == "hermes" else engine.portable
     print(safe_display(f"{opts.runtime} · {opts.provider} · {opts.model}"), file=sys.stderr)

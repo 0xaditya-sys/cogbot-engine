@@ -85,7 +85,7 @@ def execute(work, command, *, approved=False):
         authorize(describe(work, command))
     with tempfile.TemporaryDirectory(prefix="cogbot-") as folder, tempfile.TemporaryFile() as log:
         root = Path(folder).resolve()
-        kwargs = dict(cwd=root, stdout=log, stderr=subprocess.STDOUT, timeout=90, check=False)
+        kwargs = dict(cwd=root, stdout=log, stderr=subprocess.STDOUT, timeout=getattr(work, "test_timeout", 300), check=False)
         if work.sandbox == "host":
             snapshot(work, root)
             result = subprocess.run(command, stdin=subprocess.DEVNULL, env=host_env(root), **kwargs)

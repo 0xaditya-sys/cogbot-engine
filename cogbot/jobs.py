@@ -11,7 +11,7 @@ import tempfile
 import time
 from types import SimpleNamespace
 
-from . import autonomy, changes, runner, sessions, ui
+from . import autonomy, changes, runner, sessions, ui, project
 from .credentials import Keys
 from .isolation import isolated
 from .focus import check_python
@@ -98,7 +98,7 @@ def load(target):
 def restore(work, opts, state):
     if work.edits:
         raise ValueError("Use /apply or /discard first.")
-    if state["settings"] != settings(work, opts):
+    if state["settings"] != settings(work, opts) or state.get("options", project.options(opts)) != project.options(opts):
         raise ValueError("Reopen with the same model, runtime, project scope, image and test command.")
     if state["snapshot"] != snapshot(work):
         raise ValueError("Project or Git revision changed. Start a fresh task.")
@@ -106,8 +106,11 @@ def restore(work, opts, state):
         raise ValueError("Sensitive checkpoint blocked.")
     try:
         for name, new in state["edits"].items():
-            if not isinstance(new, str) or (name in work.base and runner.protected(name, opts.test or ())):
+            if (new is not None and not isinstance(new, str)) or (name in work.base and runner.protected(name, opts.test or ())):
                 raise ValueError("Invalid or protected task output.")
+            if new is None:
+                work.remove(name)
+                continue
             old = work.base.get(name, "")
             work.edit(name, old, new, whole=True)
             check_python(name, old, new)
@@ -123,6 +126,11 @@ def describe(state, brief=False):
     if brief:
         return line + "  " + " ".join(state["goal"].split())[:64]
     rows = [line, state["goal"], f"Verification rounds  {state.get('checks', 0)}"]
+    if "baseline" in state:
+        rows.append(f"Baseline exit {state['baseline']['code']} · {state.get('suite_runs', 0)} checks · "
+                    f"{len(state.get('replans', []))} replans · reviewer {state.get('reviewer','default')}")
+        for trial in state.get("verification", [])[-8:]:
+            rows.append(f"  {trial['phase']} · exit {trial['code']} · new failures {trial['new']}")
     if state.get("isolation"):
         rows.append("Isolation  " + state["isolation"])
     if state.get("serial_retry"):
@@ -158,7 +166,7 @@ def run(work, opts, target, state):
     start = time.monotonic()
 
     def stop():
-        if cancel.exists() or time.monotonic() - start > 7200:
+        if cancel.exists() or time.monotonic() - start > project.options(opts)["task_minutes"] * 60:
             raise KeyboardInterrupt
 
     reviewed = None
@@ -180,6 +188,7 @@ def run(work, opts, target, state):
         print(safe_display(describe(record, True)), flush=True)
 
     restore(work, opts, state)
+    work.test_timeout = project.options(opts)["test_timeout"]
     try:
         state.pop("error", None)
         with isolated(work) as task:
@@ -201,6 +210,7 @@ def run(work, opts, target, state):
 def launch(work, opts, target):
     # Pass only the chosen in-memory key through an anonymous pipe. No key in argv or task JSON.
     args = {k: getattr(opts, k) for k in ("model", "port", "provider", "runtime", "include_untracked", "test", "steps")}
+    args.update(project.options(opts))
     args.update(repo=str(work.root), image=work.image, key=opts.keys.session.get(opts.provider),
                 task_id=target.stem, checkpoint=sessions.digest(target.read_text(encoding="utf-8")))
     entry = Path(sys.argv[0]).resolve()
@@ -308,9 +318,10 @@ def handle(session, cmd, arg, *, detached=False, expected_head=None):
         concurrent = cmd == "/parallel" or (cmd == "/background" and arg.startswith("--parallel "))
         if cmd == "/background" and concurrent:
             arg = arg[len("--parallel "):].strip()
-        state = dict(reproduce=bool(expected_head), parallel=concurrent, project=target.parent.name, id=target.stem, version=1, status="queued", goal=arg,
+        state = dict(options=project.options(opts), reproduce=bool(expected_head), parallel=concurrent, project=target.parent.name, id=target.stem, version=1, status="queued", goal=arg,
                      requirements=autonomy.requirements(arg), settings=settings(work, opts), snapshot=snapshot(work),
                      plan=[], cursor=0, review=[], test=None, issues=[], edits={})
+    state.setdefault("options", project.options(opts))
     if expected_head and (state["snapshot"][0][-1] != expected_head or
                           changes.git(work, "status", "--porcelain")):
         raise ValueError("Local revision no longer matches the PR.")
@@ -320,10 +331,16 @@ def handle(session, cmd, arg, *, detached=False, expected_head=None):
         concurrency = ("Up to three concurrent file editors using the portable provider loop. "
                        if state.get("parallel") else "")
         details = runner.describe(work, opts.test) if opts.test else "No test command configured."
-        runs = 5 if state.get("reproduce") else 4
-        runner.authorize(f"{concurrency}{details}\n{opts.provider} / {opts.model} · up to 21 model turns of "
-                         f"{min(opts.steps,12)} steps and up to {runs} Docker runs. Model usage may cost money. "
-                         "Selected source and test feedback go to this model. No automatic apply.", "auto")
+        budget = project.options(opts)
+        rounds = budget["rounds"]
+        runs = 1 + 2 * rounds + autonomy.MAX_STEPS
+        reviewer = budget["review_model"] or opts.model
+        runner.authorize(f"{concurrency}{details}\n{opts.provider} / {opts.model} · review {reviewer} · "
+                         f"up to {autonomy.MAX_STEPS * 2 + rounds * 4 + 1} model turns of {min(opts.steps,12)} steps, "
+                         f"{budget['task_minutes']} min checked between calls. Baseline, intermediate, "
+                         f"affected Python tests and full checks · at most {runs} Docker runs "
+                         f"({budget['test_timeout']}s each). Selected source and test feedback go to these models. "
+                         "Model usage may cost money. No automatic apply.", "auto")
     if fresh:
         save(target, state, opts)
     print(f"Task {target.stem} · /task {target.stem} for details", flush=True)

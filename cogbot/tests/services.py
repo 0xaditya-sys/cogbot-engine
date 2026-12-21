@@ -88,7 +88,7 @@ print('sandbox ok')"""]
     with patch.object(runner, "authorize") as approval, patch.object(engine, "portable", side_effect=autonomous), \
             patch.object(runner, "execute", wraps=runner.execute) as execute:
         chat.handle("/auto Fix double in calc.py")
-        assert execute.call_count == 2 and approval.call_count == 1
+        assert execute.call_count == 3 and approval.call_count == 1
     from cogbot import jobs
     state = jobs.load(next(jobs.directory(chat.work).glob("*.json")))
     assert state["status"] == "ready" and state["test"] == 0, state

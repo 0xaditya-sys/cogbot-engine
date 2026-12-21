@@ -60,7 +60,8 @@ class Changes:
             work.validate(name)
             old = work.base.get(name)
             entries[name] = [old, sessions.digest(new), bool(work.git and dirty(work, name))]
-        record = dict(files=entries, revision=revision(work), project=self.folder(work).name)
+        modes = {p: checked_path(work.root, p).stat().st_mode & 0o777 for p in entries if p in work.base}
+        record = dict(files=entries, revision=revision(work), project=self.folder(work).name, modes=modes)
         key = f"{time.time_ns()}-{secrets.token_hex(4)}"
         if self.private:
             self.memory.append((key, record))
@@ -72,6 +73,8 @@ class Changes:
         target = folder / (key + ".json")
         with tempfile.NamedTemporaryFile(dir=folder, mode="w", encoding="utf8", delete=False) as tmp:
             json.dump(record, tmp, ensure_ascii=False)
+            tmp.flush()
+            os.fsync(tmp.fileno())
         os.replace(tmp.name, target)
         return key
 
@@ -101,50 +104,108 @@ class Changes:
             raise ValueError("Invalid checkpoint.")
         return key, record
 
+    def journal(self, work):
+        return self.folder(work) / "applying"
+
     def apply(self, work):
         from .contracts import validate_snapshot
+        from .refactor import orphaned
+        if not work.edits:
+            return []
         validate_snapshot(work, self.opts)
-        key = self.save(work)
-        try:
-            return work.apply()
-        except ValueError:
-            if key:
+        problems = orphaned(work)
+        if problems:
+            raise ValueError(problems[0])
+        journal = self.journal(work)
+        if self.private:
+            if journal.exists():
+                raise ValueError("Run /recover with saved sessions enabled first.")
+            self.save(work)
+            try:
+                return work.apply()
+            except ValueError:
+                self.memory.pop()
+                raise
+        journal.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+        from .jobs import exclusive
+        with exclusive(journal):
+            if journal.exists():
+                raise ValueError("Interrupted apply. Review /recover before applying again.")
+            key = self.save(work)
+            with journal.open("x", encoding="ascii") as f:
+                f.write(key)
+                f.flush()
+                os.fsync(f.fileno())
+            try:
+                result = work.apply()
+            except ValueError:
+                journal.unlink()
                 self.drop(work, key)
-            raise
+                raise
+            journal.unlink()
+            return result
 
-    def verify(self, work, record):
+    def inspect(self, work, record, partial=False):
         if record["revision"] != revision(work):
             raise ValueError("Git branch or HEAD changed since apply. Review manually.")
+        changed = {}
         for name, (old, digest, _) in record["files"].items():
             path = checked_path(work.root, name)
-            if (not path.is_file() or path.stat().st_nlink != 1 or path.stat().st_size > 524288 or
-                    sessions.digest(path.read_bytes().decode()) != digest):
+            current = None
+            if os.path.lexists(path):
+                from .workspace import MAX_FILE
+                if not path.is_file() or path.stat().st_nlink != 1 or path.stat().st_size > MAX_FILE:
+                    raise ValueError(f"{name} changed since apply.")
+                current = path.read_bytes().decode()
+            if partial and current == old:
+                continue
+            if sessions.digest(current) != digest:
                 raise ValueError(f"{name} changed since apply. Refusing to overwrite it.")
+            changed[name] = current
+        return changed
 
-    def undo(self, work):
-        key, record = self.latest(work)
-        self.verify(work, record)
-        files = record["files"]
-        restore = copy.copy(work)
-        restore.root, restore.base, restore.edits, restore.cache = work.root, {}, {}, {}
-        remove = []
-        for name, (old, digest, _) in files.items():
-            current = checked_path(work.root, name).read_bytes().decode()
-            restore.base[name] = current
-            if old is None:
-                remove.append(name)
-            else:
-                restore.edit(name, current, old, whole=True)
-        preview = "".join(restore.diff()) + "".join(f"Delete newly created file {n}\n" for n in remove)
-        authorize("Undo latest apply\n" + preview, "undo")
-        self.verify(work, record)
-        restore.apply()
-        for name in remove:
-            restore.validate(name).unlink()
-        self.drop(work, key)
-        print("Restored " + safe_display(", ".join(files)))
+    def verify(self, work, record):
+        self.inspect(work, record)
+
+    def undo(self, work, recover=False):
+        from .jobs import exclusive
+        from contextlib import nullcontext
+        journal = self.journal(work)
+        if recover and (self.private or not journal.is_file()):
+            raise ValueError("No interrupted apply to recover.")
+        with (nullcontext() if self.private else exclusive(journal)):
+            if journal.exists() and not recover:
+                raise ValueError("Use /recover to inspect the interrupted batch.")
+            key, record = self.latest(work)
+            if recover and journal.read_text(encoding="ascii") != key:
+                raise ValueError("Unexpected journal. Inspect the worktree and checkpoint manually.")
+            saved = self.inspect(work, record, recover)
+            restore = copy.copy(work)
+            restore.base, restore.edits, restore.cache = {}, {}, {}
+            restore.restore_modes = record.get("modes", {})
+            for name, current in saved.items():
+                old = record["files"][name][0]
+                if current is not None:
+                    restore.base[name] = current
+                if old is None:
+                    restore.remove(name)
+                else:
+                    restore.edit(name, current or "", old, whole=True)
+            preview = "".join(restore.diff()) or "Files already match the original snapshot."
+            authorize(("Recover interrupted apply" if recover else "Undo latest apply") + "\n" + preview, "undo")
+            if self.inspect(work, record, recover) != saved:
+                raise ValueError("Files changed during review.")
+            if not recover and not self.private:
+                journal.write_text(key, encoding="ascii")
+            restore.apply()
+            if not self.private:
+                journal.unlink()
+            self.drop(work, key)
+            print("Restored " + safe_display(", ".join(saved)))
 
     def commit(self, work, message):
+        if self.journal(work).exists():
+            raise ValueError("Resolve /recover before committing.")
         if not message or SECRET.search(message):
             raise ValueError("Supply a commit message without credentials.")
         key, record = self.latest(work)
@@ -186,8 +247,8 @@ def command(session, cmd, arg):
         return
     if work.edits:
         raise ValueError("Apply or discard pending proposals first.")
-    if cmd == "/undo":
-        changes.undo(work)
+    if cmd in ("/undo", "/recover"):
+        changes.undo(work, cmd == "/recover")
     elif cmd == "/commit":
         changes.commit(work, arg)
     else:

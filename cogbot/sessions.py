@@ -132,12 +132,15 @@ def restore(work, opts, key):
         raise ValueError("Invalid or sensitive session content.")
     try:
         for name, pair in data["pending"].items():
-            if not isinstance(pair, list) or len(pair) != 2 or not isinstance(pair[1], str):
+            if not isinstance(pair, list) or len(pair) != 2 or (pair[1] is not None and not isinstance(pair[1], str)):
                 raise ValueError("Invalid saved proposal.")
             current = work.base.get(name)
             if digest(current) != pair[0]:
                 raise ValueError(f"Cannot restore stale edits for {name}. Original checkpoint retained.")
-            work.edit(name, current or "", pair[1], whole=True)
+            if pair[1] is None:
+                work.remove(name)
+            else:
+                work.edit(name, current or "", pair[1], whole=True)
             work.validate(name)
     except BaseException:
         work.edits.clear()

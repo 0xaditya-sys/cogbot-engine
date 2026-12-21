@@ -167,7 +167,7 @@ def pending_impact(work):
         if not work.edits:
             return "No pending changes."
         index = work.index()
-        proposed = {p: {d.name: d for d in index.units[p].defs} for p in work.edits}
+        proposed = {p: {d.name: d for d in index.units[p].defs} for p in work.edits if p in index.units}
         notes = []
         try:
             index.update(work.base)
@@ -175,9 +175,9 @@ def pending_impact(work):
             for path in sorted(work.edits):
                 if path not in work.base:
                     continue
-                before, after = work.base[path].splitlines(), work.edits[path].splitlines()
+                before, after = work.base[path].splitlines(), (work.edits[path] or "").splitlines()
                 for symbol in index.units[path].defs:
-                    current = proposed[path].get(symbol.name)
+                    current = proposed.get(path, {}).get(symbol.name)
                     if current and before[symbol.first-1:symbol.last] == after[current.first-1:current.last]:
                         continue
                     site = links.Site(path, symbol.name, symbol.first)
