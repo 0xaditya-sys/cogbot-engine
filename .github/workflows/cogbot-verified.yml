@@ -29,3 +29,35 @@ jobs:
           name: verified-100
           path: cogbot/bench/verified-100.json
           if-no-files-found: error
+  control:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      HF_HUB_DISABLE_XET: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout: cogbot
+      - run: python -m pip install swebench
+      - name: Verify the Docker grader with one upstream reference patch, without an agent
+        run: |
+          python - <<'PY'
+          import json
+          from cogbot.bench import verified as v
+          manifest = json.loads(v.FROZEN.read_text())
+          key = "psf__requests-1724"
+          assert any(t["instance_id"] == key for t in manifest["tasks"])
+          data = v.dataset(manifest["revision"])
+          row = next(t for t in data if t["instance_id"] == key)
+          with open("control.jsonl","w") as f:
+              print(json.dumps(dict(instance_id=key, model_name_or_path="reference", model_patch=row["patch"])), file=f)
+          PY
+          python -m swebench.harness.run_evaluation --dataset_name princeton-nlp/SWE-bench_Verified \
+            --predictions_path control.jsonl --instance_ids psf__requests-1724 --max_workers 1 --run_id control
+          python - <<'PY'
+          import json, glob
+          reports = [json.load(open(p)) for p in glob.glob("*.json")]
+          assert any(r.get("resolved_ids")==["psf__requests-1724"] for r in reports)
+          print("One upstream reference fix passed. No Cogbot prediction was scored.")
+          PY
