@@ -50,8 +50,11 @@ print('sandbox ok')"""]
     server = [binary, "--background-index=0"]
     symbols = lsp.query(chat.work, server, "symbols", "main.cpp")
     assert "doubleIt" in symbols, symbols
+    pid = lsp.ACTIVE.proc.pid
     definition = lsp.query(chat.work, server, "definition", "main.cpp", 2, 23)
     assert "main.cpp" in definition, definition
+    assert pid == lsp.ACTIVE.proc.pid
+    lsp.close()
     print("Live clangd symbol and definition lookup passed.")
 
     chat.handle("/discard")

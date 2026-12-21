@@ -85,6 +85,8 @@ class Graph:
                 aliases.setdefault(key, path)
                 if key.startswith("src/"):
                     aliases.setdefault(key[4:], path)
+        from .boundaries import extra_edges
+        spans = extra_edges(rows, aliases)
         self.reverse.clear()
         self.forward.clear()
         for path, (source, _, _) in rows.items():
@@ -102,6 +104,7 @@ class Graph:
                             deps.add(candidate)
                             break
             deps.update(go.get(path, ()))
+            deps.update(spans.get(path, ()))
             self.forward[path] = deps - {None, path}
             for dep in self.forward[path]:
                 self.reverse[dep].add(path)

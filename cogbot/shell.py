@@ -140,6 +140,9 @@ class Session:
                               previous=None if force else self.work)
         self.work.sandbox = getattr(self.opts, "sandbox", "docker")
         self.work.image = getattr(self.opts, "image", runner.IMAGE)
+        if not getattr(self.opts, "no_save", False):
+            from .native import profile
+            self.work._index.catalog.folder = profile(self.work.root) / "index"
         self.work.test_timeout = getattr(self.opts, "test_timeout", 300)
         if self.opts.test == ["auto"]:
             from .project import command
@@ -343,7 +346,7 @@ class Session:
             if not self.work.edits:
                 self.refresh()
             index = self.work.index()
-            print(f"{len(index.rows)} files · {index.symbol_count} symbols · {self.work.reused} files reused")
+            print(f"{len(index.rows)} files · {index.symbol_count} symbols · {self.work.reused} files reused · {index.catalog.hits} cached parses")
             print(safe_display(index.search(arg) or "No matches."))
         elif cmd == "/help":
             ui.help_panel(HELP)

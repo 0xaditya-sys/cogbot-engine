@@ -137,13 +137,28 @@ class Changes:
                 f.flush()
                 os.fsync(f.fileno())
             try:
-                result = work.apply()
+                result = work.apply(key)
             except ValueError:
                 journal.unlink()
                 self.drop(work, key)
                 raise
             journal.unlink()
             return result
+
+    def clean_staging(self, work, key, record):
+        from .workspace import MAX_FILE
+        from collections import defaultdict
+        expected = defaultdict(set)
+        for name, (old, digest, _) in record["files"].items():
+            parent = checked_path(work.root, name).parent
+            expected[parent].update((sessions.digest(old), digest))
+        for parent, versions in expected.items():
+            for tmp in parent.glob(f".cogbot-stage-{key}-*"):
+                if tmp.is_symlink() or not tmp.is_file() or tmp.stat().st_size > MAX_FILE:
+                    continue
+                import hashlib
+                if hashlib.sha256(tmp.read_bytes()).hexdigest() in versions:
+                    tmp.unlink()
 
     def inspect(self, work, record, partial=False):
         if record["revision"] != revision(work):
@@ -154,7 +169,12 @@ class Changes:
             current = None
             if os.path.lexists(path):
                 from .workspace import MAX_FILE
-                if not path.is_file() or path.stat().st_nlink != 1 or path.stat().st_size > MAX_FILE:
+                linked = path.stat().st_nlink != 1
+                if linked and partial and path.stat().st_nlink == 2:
+                    key = self.journal(work).read_text(encoding="ascii")
+                    linked = not any(not p.is_symlink() and p.samefile(path)
+                                     for p in path.parent.glob(f".cogbot-stage-{key}-*"))
+                if not path.is_file() or linked or path.stat().st_size > MAX_FILE:
                     raise ValueError(f"{name} changed since apply.")
                 current = path.read_bytes().decode()
             if partial and current == old:
@@ -197,7 +217,9 @@ class Changes:
                 raise ValueError("Files changed during review.")
             if not recover and not self.private:
                 journal.write_text(key, encoding="ascii")
-            restore.apply()
+            if recover:
+                self.clean_staging(work, key, record)
+            restore.apply(None if self.private else key)
             if not self.private:
                 journal.unlink()
             self.drop(work, key)

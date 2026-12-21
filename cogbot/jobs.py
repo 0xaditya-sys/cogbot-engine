@@ -238,6 +238,8 @@ def worker():
     opts.usage = Usage(opts)
     work = Workspace(opts.repo, opts.include_untracked)
     work.image = opts.image
+    from .native import profile
+    work._index.catalog.folder = profile(work.root) / "index"
     target = path(work, opts.task_id)
     with exclusive(target):
         if sessions.digest(target.read_text(encoding="utf-8")) != opts.checkpoint:

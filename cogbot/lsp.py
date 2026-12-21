@@ -1,4 +1,6 @@
-"""Short-lived stdio language server over the reviewable project snapshot."""
+"""Reusable stdio language server over the reviewable project snapshot."""
+import atexit
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -64,6 +66,47 @@ def wait(proc, request, uri):
     raise ValueError("Too many language server messages.")
 
 
+ACTIVE = None
+LOCK = threading.RLock()
+
+
+class Connection:
+    def __init__(self, work, server, key):
+        self.folder = tempfile.TemporaryDirectory(prefix="cogbot-lsp-")
+        self.root = Path(self.folder.name).resolve()
+        self.key, self.serial, self.initialized = key, 1, False
+        self.opened = set()
+        try:
+            snapshot(work, self.root)
+            self.proc = subprocess.Popen(server, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                         stderr=subprocess.DEVNULL, cwd=self.root, env=host_env(self.root))
+        except BaseException:
+            self.folder.cleanup()
+            raise
+
+
+@atexit.register
+def close():
+    global ACTIVE
+    with LOCK:
+        if ACTIVE is None:
+            return
+        client, ACTIVE = ACTIVE, None
+        proc = client.proc
+        try:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+        finally:
+            proc.stdin.close()
+            proc.stdout.close()
+            client.folder.cleanup()
+
+
 def query(work, server, action, path, line=1, column=1):
     files = work.files()
     if not server or action not in METHODS or path not in files:
@@ -72,43 +115,50 @@ def query(work, server, action, path, line=1, column=1):
     if not (1 <= line <= len(lines) and 1 <= column <= len(lines[line-1]) + 1):
         raise ValueError("Use 1-based line and column numbers inside the file.")
     offset = len(lines[line-1][:column-1].encode("utf-16-le")) // 2
-    with tempfile.TemporaryDirectory(prefix="cogbot-lsp-") as folder:
-        root = Path(folder).resolve()
-        snapshot(work, root)
+    key = (str(work.root), tuple(server), tuple((p, hashlib.sha256(files[p].encode()).digest())
+                                               for p in sorted(files)))
+    with LOCK:
+        global ACTIVE
+        if ACTIVE is None or key != ACTIVE.key or ACTIVE.proc.poll() is not None:
+            close()
+            ACTIVE = Connection(work, server, key)
+        client = ACTIVE
+        proc, root = client.proc, client.root
         uri = (root / path).as_uri()
-        proc = subprocess.Popen(server, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                stderr=subprocess.DEVNULL, cwd=root, env=host_env(root))
         timer = threading.Timer(25, proc.kill)
+        timer.daemon = True
         timer.start()
         try:
-            send(proc, id=1, method="initialize", params={"processId": None, "rootUri": root.as_uri(),
-                 "capabilities": {"textDocument": {"documentSymbol": {"hierarchicalDocumentSymbolSupport": True}}}})
-            init = wait(proc, 1, uri) or {}
-            send(proc, method="initialized", params={})
-            send(proc, method="textDocument/didOpen", params={"textDocument": {"uri": uri, "version": 1,
-                 "languageId": LANGUAGES.get(Path(path).suffix, "plaintext"), "text": files[path]}})
+            if not client.initialized:
+                send(proc, id=1, method="initialize", params={"processId": None, "rootUri": root.as_uri(),
+                     "capabilities": {"textDocument": {"documentSymbol": {"hierarchicalDocumentSymbolSupport": True}}}})
+                client.capabilities = (wait(proc, 1, uri) or {}).get("capabilities", {})
+                send(proc, method="initialized", params={})
+                client.initialized = True
+            push = action == "diagnostics" and "diagnosticProvider" not in client.capabilities
+            if push and uri in client.opened:
+                send(proc, method="textDocument/didClose", params={"textDocument": {"uri": uri}})
+                client.opened.remove(uri)
+            if uri not in client.opened:
+                send(proc, method="textDocument/didOpen", params={"textDocument": {"uri": uri, "version": 1,
+                     "languageId": LANGUAGES.get(Path(path).suffix, "plaintext"), "text": files[path]}})
+                client.opened.add(uri)
             params = {"textDocument": {"uri": uri}}
             if action in ("hover", "definition", "references"):
                 params["position"] = {"line": line-1, "character": offset}
             if action == "references":
                 params["context"] = {"includeDeclaration": True}
-            if action == "diagnostics" and "diagnosticProvider" not in init.get("capabilities", {}):
+            if push:
                 result = wait(proc, None, uri)
             else:
-                send(proc, id=2, method="textDocument/" + METHODS[action], params=params)
-                result = wait(proc, 2, uri)
-            send(proc, id=3, method="shutdown", params=None)
-            send(proc, method="exit")
+                client.serial += 1
+                send(proc, id=client.serial, method="textDocument/" + METHODS[action], params=params)
+                result = wait(proc, client.serial, uri)
+        except BaseException:
+            close()
+            raise
         finally:
             timer.cancel()
-            if proc.poll() is None:
-                try:
-                    proc.wait(timeout=0.5)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                    proc.wait()
-            proc.stdin.close()
-            proc.stdout.close()
     text = json.dumps(result, ensure_ascii=False, indent=2).replace(root.as_uri() + "/", "")
     return "[sensitive output withheld]" if SECRET.search(text) else text[:16000]
 
@@ -121,6 +171,7 @@ def command(session, arg):
         print("/lsp on " + " | ".join(SERVERS) + "\n/lsp off\n/lsp symbols PATH\n/lsp diagnostics PATH")
         print("/lsp hover|definition|references PATH LINE COLUMN")
     elif verb == "off":
+        close()
         opts.lsp = None
         print("Language server off.")
     elif verb == "on":
@@ -133,6 +184,7 @@ def command(session, arg):
         binary = str(Path(binary).resolve())
         authorize(f"Allow {binary} for this session? Language servers run on the host, can load project "
                   "plugins and have network access. Model queries will use a temporary project copy.", "allow")
+        close()
         opts.lsp = [binary, *args]
         print("Enabled " + value)
     else:

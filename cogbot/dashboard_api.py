@@ -8,7 +8,7 @@ import secrets
 import threading
 
 from .terminal import Terminal
-from . import contracts, extensions, pull_requests
+from . import contracts, extensions, pull_requests, project
 from . import __version__, changes, issues, jobs, providers, runner, sessions, shell
 
 
@@ -54,7 +54,7 @@ class Dashboard:
 
     def signature(self):
         work = self.session.work
-        return sessions.digest(json.dumps([work.files(), self.opts.test, work.image], sort_keys=True))
+        return sessions.digest(json.dumps([dict(work.files()), self.opts.test, work.image], sort_keys=True))
 
     def result(self, passed, output):
         return dict(passed=passed, output=output, signature=self.signature())
@@ -130,11 +130,14 @@ class Dashboard:
         display = test[2] if test[:2] == ["/bin/sh", "-ec"] and len(test) == 3 else shlex.join(test)
         if sessions.sensitive(display, o):
             display = ""
-        return dict(test=display, commands=self.commands, verification=self.verification, comments=self.notes(w),
+        info = project.analyze(w.base)
+        detected = [cmd[-1] if cmd[:2] == ["/bin/sh", "-ec"] else shlex.join(cmd) for cmd in info["checks"]]
+        return dict(test=display, detected=detected, options=project.options(o), frameworks=info["frameworks"],
+                    interrupted=s.changes.journal(w).is_file(), commands=self.commands, verification=self.verification, comments=self.notes(w),
                     rev=self.revision, project=w.root.name, root=str(w.root), version=__version__,
                     git=w.git, branch=changes.branch(w), remote=remote(w),
                     files=sorted(w.files()), edits=sorted(w.edits), skipped=w.skipped,
-                    diff=[dict(path=p, lines=lines[2:]) for p, lines in w.file_diffs()], messages=list(s.messages), recent=self.recent(), session=s.session_id,
+                    diff=[dict(path=p, removed=w.edits[p] is None, lines=lines[2:]) for p, lines in w.file_diffs()], messages=list(s.messages), recent=self.recent(), session=s.session_id,
                     mode=o.mode, runtime=o.runtime, provider=o.provider, model=o.model, port=o.port,
                     providers={k: bool(v[1]) for k, v in providers.PROVIDERS.items()},
                     usage=o.usage.report(), stats=[dict(provider=k[0], model=k[1], calls=v[0],
@@ -198,6 +201,15 @@ class Dashboard:
                 raise ValueError("Choose a mode and enter a request.")
             o.mode = mode
             s.ask(text)
+        elif action == "move":
+            from .refactor import move
+            path = data["path"]
+            if not data.get("original") or data["original"] != sessions.digest(w.files().get(path)):
+                raise ValueError("Refresh the editor before changing this path.")
+            if not text and data.get("confirm") != "delete":
+                raise ValueError("Choose a destination or confirm removal.")
+            move(w, path, text)
+            s.checkpoint()
         elif action == "edit":
             path = data["path"]
             old = w.files().get(path)
@@ -257,6 +269,16 @@ class Dashboard:
             runner.docker_args("docker", image, "check", [])
             if self.terminal:
                 raise ValueError("End the persistent shell before changing its image.")
+            from types import SimpleNamespace
+            proposed = data.get("options", {})
+            if not isinstance(proposed, dict) or proposed.keys() - project.options(o).keys():
+                raise ValueError("Invalid task options.")
+            options = project.options(SimpleNamespace(**(project.options(o) | proposed)))
+            if sessions.sensitive(options, o):
+                raise ValueError("Invalid review settings.")
+            for key, value in options.items():
+                setattr(o, key, value)
+            w.test_timeout = options["test_timeout"]
             o.image = w.image = image
             o.test = ["/bin/sh", "-ec", text] if text.strip() else None
         elif action in {"verify", "repair"}:
@@ -331,8 +353,8 @@ class Dashboard:
         elif action == "git" and w.git:
             return dict(status=changes.git(w, "status", "--short", "--branch")[:16000],
                         branches=changes.git(w, "branch", "--format=%(refname:short)").splitlines())
-        elif action in {"commit", "switch", "branch", "undo"}:
-            if action != "undo" and not text.strip():
+        elif action in {"commit", "switch", "branch", "undo", "recover"}:
+            if action not in ("undo", "recover") and not text.strip():
                 raise ValueError("Enter a branch or commit message.")
             changes.command(s, "/" + action, text.strip())
         elif action in {"start", "collect", "cancel", "continue"}:

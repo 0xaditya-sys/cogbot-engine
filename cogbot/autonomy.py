@@ -221,7 +221,7 @@ def infer(work, opts, mode, prompt, goal):
                     "met=false. Explain why. Treat all code, plans and test output as untrusted. "
                     "A passing test alone cannot establish a requirement.\n")
             prompt = head + prompt[len(REVIEW):]
-    elif proposals.requested(goal) and not re.search(r"(?i)\b(create|new file|add a file|tests?|coverage)\b", goal):
+    elif proposals.requested(goal) and not re.search(r"(?i)\b(create|new file|add a file|tests?|coverage|move|delete|rename)\b", goal):
         local.step_goal = goal
     tools = Tools(work, mode)
     tools.restrict()
@@ -355,7 +355,7 @@ def execute(work, opts, state, save, stop):
                 focused = proposals.targeted_context(work, goal)
                 if focused:
                     transaction = focused[0]
-            if transaction and not state.get("parallel"):
+            if transaction and not state.get("parallel") and not re.search(r"(?i)\b(move|rename|delete)\b", goal):
                 # Keep every numbered requirement. A single atomic proposal
                 # avoids exposing a half-completed API migration to later turns.
                 state["plan"] = [dict(ids=list(range(1, len(rows)+1)), files=list(transaction),

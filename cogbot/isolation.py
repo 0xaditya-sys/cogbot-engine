@@ -14,6 +14,7 @@ from .index import RepoIndex
 def isolated(work):
     child = copy(work)
     child.lock, child._index, child.edits = threading.RLock(), RepoIndex(), work.edits.copy()
+    child._index.catalog.folder = work._index.catalog.folder
     revision = changes.revision(work)
     if not revision or not revision[1]:
         yield child

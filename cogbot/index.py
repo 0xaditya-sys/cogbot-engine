@@ -3,6 +3,7 @@ from collections import defaultdict
 import heapq
 from pathlib import PurePosixPath
 import re
+from .catalog import Catalog
 from .dependencies import Graph
 from . import syntax, links, meaning
 
@@ -31,6 +32,7 @@ def declarations(text):
 class RepoIndex:
     def __init__(self):
         self.view = None
+        self.catalog = Catalog(None)
         self.rows = {}
         self.graph = Graph()
         self.units = {}
@@ -41,6 +43,10 @@ class RepoIndex:
         self.changed = 0
 
     def update(self, files):
+        with self.catalog:
+            return self._update(files)
+
+    def _update(self, files):
         self.view = None
         self.changed = 0
         for path in self.rows.keys() - files.keys():
@@ -52,7 +58,7 @@ class RepoIndex:
                 self.remove(path)
             self.graph.invalidate(path)
             self._calls = None
-            unit = syntax.parse(path, text, declarations)
+            unit = self.catalog.unit(path, text, declarations)
             unit.defs = unit.defs[:max(0, min(512, 100_000-self.symbol_count))]
             self.units[path] = unit
             symbols = []

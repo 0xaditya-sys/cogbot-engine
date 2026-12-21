@@ -30,6 +30,12 @@ def exports(source):
     return result
 
 
+def annotation(arg):
+    if isinstance(arg.annotation, ast.Name) and arg.annotation.id in {"int", "float", "str", "bytes", "bool"}:
+        return arg.annotation.id
+    return inspect.Parameter.empty
+
+
 def signature(args):
     p = inspect.Parameter
     params = []
@@ -37,11 +43,11 @@ def signature(args):
     for i, arg in enumerate(positional):
         kind = p.POSITIONAL_ONLY if i < len(args.posonlyargs) else p.POSITIONAL_OR_KEYWORD
         default = p.empty if i < len(positional) - len(args.defaults) else None
-        params.append(p(arg.arg, kind, default=default))
+        params.append(p(arg.arg, kind, default=default, annotation=annotation(arg)))
     if args.vararg:
         params.append(p(args.vararg.arg, p.VAR_POSITIONAL))
     for arg, default in zip(args.kwonlyargs, args.kw_defaults):
-        params.append(p(arg.arg, p.KEYWORD_ONLY, default=p.empty if default is None else None))
+        params.append(p(arg.arg, p.KEYWORD_ONLY, default=p.empty if default is None else None, annotation=annotation(arg)))
     if args.kwarg:
         params.append(p(args.kwarg.arg, p.VAR_KEYWORD))
     return inspect.Signature(params)
@@ -99,7 +105,17 @@ def mismatches(path, source, modules, lost):
                     not kw.arg for kw in call.keywords):
                 continue
             try:
-                sig.bind(*([None] * len(call.args)), **{kw.arg: None for kw in call.keywords})
+                bound = sig.bind(*call.args, **{kw.arg: kw.value for kw in call.keywords})
+                for param, value in bound.arguments.items():
+                    expected = sig.parameters[param].annotation
+                    if expected is inspect.Parameter.empty or not isinstance(value, ast.Constant):
+                        continue
+                    actual = type(value.value).__name__
+                    if actual == expected or actual not in {"int", "float", "str", "bytes", "bool"}:
+                        continue
+                    if (expected == "float" and actual in {"int", "bool"}) or (expected == "int" and actual == "bool"):
+                        continue
+                    yield f"{path} calls {name} with {actual} for {param}, expected {expected}"
             except TypeError as exc:
                 yield f"{path} calls {name} with incompatible arguments ({exc})"
 
@@ -228,7 +244,8 @@ def dangling_calls(work):
 def findings(work):
     from .semantics import changed_calls
     from .refactor import orphaned
-    return orphaned(work) + broken(work) + dangling_calls(work) + changed_calls(work) + missing_exports(work)
+    from .boundaries import broken_routes
+    return broken_routes(work) + orphaned(work) + broken(work) + dangling_calls(work) + changed_calls(work) + missing_exports(work)
 
 
 def module_exports(source):

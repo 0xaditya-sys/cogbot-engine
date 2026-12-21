@@ -1,7 +1,7 @@
 name: Cogbot release
 on:
   push:
-    branches: [main, cogbot-v0.15, cogbot-v0.13, cogbot-v0.13-validation]
+    branches: [main, cogbot-v0.16, cogbot-v0.15, cogbot-v0.13, cogbot-v0.13-validation]
     paths:
       - 'cogbot/release/**'
       - 'cogbot/desktop_app/**'
@@ -132,7 +132,7 @@ jobs:
 
           Extract the entire ZIP and open **Cogbot.exe** inside the Cogbot folder. Select your project, then choose a local or hosted model in Settings. The standalone app includes its own Electron window and portable engine. No browser installation is required. The executable has no Windows Authenticode signature.
 
-          Autonomous tasks now use isolated Git worktrees where available, check callers and imports, retry rejected merges in order and preserve reviewed changes across interrupted repairs. The desktop adds local browser previews, inline comments, Docker test configuration, persistent shells and GitHub check monitoring.
+          Autonomous tasks can now use an independent reviewer model, run baseline and intermediate checks, replan repairs and report newly observed failures. Review moves, deletions and import updates as one batch. Recover an interrupted apply from Review changes. The engine adds persistent syntax caching, checks for changed HTTP routes and Python call types, and detection of common project test suites.
 
           Configure a model in Settings. For verified tasks, install Docker with a Linux image containing your dependencies, then enter a command under Agents → Configure tests. GitHub draft PRs and check monitoring require an authenticated GitHub CLI. Review changes before applying them.
 
@@ -141,7 +141,7 @@ jobs:
           ![Cogbot workspace]($base/releases/download/$TAG/Cogbot-Preview.png)
           EOF
           gh release create "$TAG" release-out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
-            --title "Cogbot $TAG · Autonomous coding and standalone desktop" --notes-file notes.md
+            --title "Cogbot $TAG · Autonomous verification and multi-file refactoring" --notes-file notes.md
           test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$TAG"
   public-desktop:
     needs: [publish, build]
@@ -209,12 +209,12 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          irm https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.9.0/install.ps1 | iex
-          if ((cogbot version) -ne 'Cogbot 0.9.0') { throw 'Missing previous version' }
+          irm https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.15.0/install.ps1 | iex
+          if ((cogbot version) -ne 'Cogbot 0.15.0') { throw 'Missing previous version' }
           cogbot update
           if ($LASTEXITCODE -ne 0 -or (cogbot version) -ne "Cogbot $($env:EXPECTED.Substring(1))") { throw 'Update failed' }
           $rollback = & cogbot rollback 2>&1
           $status = $LASTEXITCODE
           $rollback | Write-Host
           if ($status -ne 0 -or ($rollback -join " ") -match "not recognized") { throw 'Rollback command failed' }
-          if ((cogbot version) -ne 'Cogbot 0.9.0') { throw 'Rollback failed' }
+          if ((cogbot version) -ne 'Cogbot 0.15.0') { throw 'Rollback failed' }

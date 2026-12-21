@@ -447,7 +447,7 @@ async function read(path,create=false) {
   tree();
   panel.innerHTML='<div class="row"><b class="truncate" id="editorPath">'+esc(path)+'</b>'+
     (state.edits.includes(path)?'<small class="pass">Staged</small>':'')+'<span class="grow"></span>'+
-    button("revert","Revert","")+button("stage","Stage edit","primary")+'</div>'+
+    (create?"":button("moveFile","Move")+button("removeFile","Delete","danger"))+button("revert","Revert","")+button("stage","Stage edit","primary")+'</div>'+
     '<div class="editor"><pre id="lines" aria-hidden="true"></pre><textarea id="editor" aria-label="Code editor" autocomplete="off" spellcheck="false" wrap="off"></textarea></div>'+
     '<div class="hint">Ctrl S stages edits for review. Files change only after you apply.</div>';
   const el=$("editor");
@@ -497,11 +497,19 @@ function shellState(shell) {
   shellActive=!!shell;
 }
 function testOptions() {
+  const cfg=state.options;
+  const number=(key,label,min,max)=>'<label for="'+key+'">'+label+'</label><input type="number" min="'+min+'" max="'+max+'" id="'+key+'" value="'+cfg[key]+'">';
   modal("Project tests",'<p>Use an installed Docker image with sh and tar. Each verification runs on the combined proposal in a fresh, offline container.</p>'+
     '<label for="testImage">Linux image</label><input id="testImage" value="'+esc(state.image)+'">'+
     '<label for="testCommand">Test command</label><input id="testCommand" placeholder="python -m unittest discover" value="'+esc(state.test)+'">'+
-    '<p>Use &amp;&amp; to chain checks. Leave blank to clear. This configuration lasts for this window. Reuse the same settings to continue a task.</p>',
+    (state.detected.length?'<label for="detected">Detected suites</label><select id="detected"><option value="">Choose a command…</option>'+state.detected.map(c=>'<option>'+esc(c)+'</option>').join("")+'</select>':'')+
+    '<p>'+esc(state.frameworks.join(" · "))+'</p><details><summary>Autonomous task settings</summary>'+
+    number("test_timeout","Seconds per command",1,3600)+number("task_minutes","Task budget in minutes",1,1440)+
+    number("rounds","Verification rounds",1,12)+number("context_chars","Project evidence in characters",400,32000)+
+    '<label for="reviewModel">Reviewer on current provider</label><input id="reviewModel" placeholder="Same model" value="'+esc(cfg.review_model)+'"></details>'+
+    '<p>Blank clears the command. Reuse the same settings to resume a task.</p>',
     button("saveTests","Save tests","primary"));
+  if ($("detected")) $("detected").onchange=()=>{if ($("detected").value) $("testCommand").value=$("detected").value;};
 }
 function testActions() {
   if (state.sandbox!=="docker") return "";
@@ -590,12 +598,12 @@ function prPanel(){
 function changes() {
   if (!state.edits.length) {
     $("content").innerHTML='<h3>No proposed changes</h3><p>Stage an edit in Files or ask Cogbot to change your project.</p>'+
-      button("files","Browse files")+button("undo","Undo last apply","")+testActions();
+      button("files","Browse files")+(state.interrupted?button("recover","Recover interrupted apply","primary"):button("undo","Undo last apply",""))+testActions();
     return;
   }
   let html="", add=0, del=0;
   for (const [f,file] of state.diff.entries()) {
-    html+='<details class="fileDiff" open><summary>'+esc(file.path)+'</summary><pre>';
+    html+='<details class="fileDiff" open><summary>'+esc(file.path)+(file.removed?' · Deleted':'')+'</summary><pre>' ;
     for (const [i,line] of file.lines.entries()) {
       const cls=line.startsWith("+")?"plus":line.startsWith("-")?"minus":line.startsWith("@@")?"hunk":"";
       if (cls==="plus") add++;
@@ -713,7 +721,9 @@ async function action(name,id) {
     }
     case "tests": return testOptions();
     case "saveTests":
-      await run("configure",{image:$("testImage").value,text:$("testCommand").value});
+      await run("configure",{image:$("testImage").value,text:$("testCommand").value,options:{
+        test_timeout:+$("test_timeout").value,task_minutes:+$("task_minutes").value,rounds:+$("rounds").value,
+        context_chars:+$("context_chars").value,review_model:$("reviewModel").value.trim()}});
       $("dialog").close();
       toast("Test configuration updated");
       return;
@@ -879,6 +889,20 @@ async function action(name,id) {
       return read(path,true);
     }
     case "revert": dirty=false; return read(current,!state.files.includes(current));
+    case "moveFile": case "removeFile": {
+      if (dirty) return toast("Stage the current edit first.");
+      const del=name==="removeFile";
+      return modal(del?"Stage deletion?":"Move or rename",'<p>'+esc(current)+'</p>'+
+        (del?'<p>This removal will appear in Review changes.</p>':'<label for="toPath">New project-relative path</label><input id="toPath" value="'+esc(current)+'"><p>Review detected import updates before applying.</p>'),
+        button("close","Cancel")+button("changePath",del?"Stage deletion":"Stage move",del?"danger":"primary",'data-id="'+(del?"delete":"move")+'"'));
+    }
+    case "changePath": {
+      const text=id==="delete"?"":$("toPath").value.trim();
+      $("dialog").close();
+      await run("move",{path:current,original:originalDigest,text,confirm:id});
+      current="";
+      return openTab("changes");
+    }
     case "stage": return stage();
     case "refresh":
       await run("refresh");
@@ -906,7 +930,7 @@ async function action(name,id) {
       await run("issue",{text});
       return openTab(state.edits.length?"changes":"");
     }
-    case "switch": case "branch": case "commit": case "undo": {
+    case "switch": case "branch": case "commit": case "undo": case "recover": {
       const field={switch:"branches",branch:"branchName",commit:"commitMsg"}[name];
       await run(name,{text:field?$(field).value:""});
       current="";
