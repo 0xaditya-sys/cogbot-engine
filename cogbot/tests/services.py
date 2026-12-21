@@ -137,3 +137,28 @@ class Bill(unittest.TestCase):
     assert set(chat.work.edits) == {"cart.py", "fees.py"}
     assert all((root / path).read_text() == content for path, content in chat.work.base.items())
     print("Docker confirmed repair rollback, a coordinated two-file fix and untouched project sources.")
+
+# A single isolated shell must preserve both process state and interactive stdin.
+from cogbot.terminal import Terminal
+from cogbot.workspace import Workspace
+import time
+with tempfile.TemporaryDirectory() as tmp:
+    (Path(tmp)/"note").write_text("before")
+    with patch.object(runner, "authorize") as consent:
+        shell = Terminal(Workspace(tmp))
+    consent.assert_called_once()
+    try:
+        shell.send("mkdir sub && cd sub && export LABEL=hello")
+        shell.send('read WORD; echo "$LABEL/$WORD"; echo changed > ../note')
+        shell.send("world")
+        shell.send("cat ../note")
+        for _ in range(100):
+            result = shell.view()["output"]
+            if "hello/world" in result and "changed\n" in result:
+                break
+            time.sleep(.1)
+        assert "hello/world" in result and "changed\n" in result, result
+        assert (Path(tmp)/"note").read_text() == "before"
+    finally:
+        shell.close()
+    print("Persistent Docker shell and interactive stdin passed.")

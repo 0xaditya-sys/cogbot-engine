@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import shlex
 import shutil
 import subprocess
 import sys
@@ -59,6 +60,17 @@ def snapshot(work, root):
         path.write_bytes(content.encode())
 
 
+def archive(work, stream):
+    with tarfile.open(fileobj=stream, mode="w") as archive:
+        for path, content in work.files().items():
+            checked_path(work.root, path)
+            data = content.encode()
+            info = tarfile.TarInfo(path)
+            info.mode = 0o755 if os.access(work.root / path, os.X_OK) else 0o644
+            info.size = len(data)
+            archive.addfile(info, io.BytesIO(data))
+
+
 def host_env(root):
     env = {k: v for k, v in os.environ.items()
            if k.upper() in {"PATH", "LANG", "SYSTEMROOT", "WINDIR", "PATHEXT", "COMSPEC"}}
@@ -84,14 +96,7 @@ def execute(work, command, *, approved=False):
             name = "cogbot-" + secrets.token_hex(10)
             args = docker_args(exe, work.image, name, command)
             with tempfile.TemporaryFile() as stream:
-                with tarfile.open(fileobj=stream, mode="w") as archive:
-                    for path, content in work.files().items():
-                        checked_path(work.root, path)
-                        data = content.encode()
-                        info = tarfile.TarInfo(path)
-                        info.mode = 0o755 if os.access(work.root / path, os.X_OK) else 0o644
-                        info.size = len(data)
-                        archive.addfile(info, io.BytesIO(data))
+                archive(work, stream)
                 stream.seek(0)
                 try:
                     result = subprocess.run(args, stdin=stream, **kwargs)
@@ -114,6 +119,11 @@ def run_test(work, command):
 
 def protected(path, command):
     path = path.replace("\\", "/")
+    if len(command) == 3 and command[0] == "/bin/sh" and command[1] == "-ec":
+        try:
+            command = list(shlex.shlex(command[2], posix=True, punctuation_chars=True))
+        except ValueError:
+            raise ValueError("Invalid shell quoting in test command.") from None
     return (test_path(path) or Path(path).name in {"pytest.ini", "tox.ini", "conftest.py", "jest.config.js"}
             or any(str(a).removeprefix("./").replace("\\", "/") == path for a in command))
 

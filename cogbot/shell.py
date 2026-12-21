@@ -44,6 +44,7 @@ HELP = """
   /collect ID               Bring a proposal into this session for review
   /delete-task ID           Remove a stopped task and its saved proposal
   /solve TASK               Implement, verify and repair in Docker
+  /ci  /fix-ci              Inspect PR checks or propose a tested repair
   /fix [1-5]                Run tests, repair and retest in Docker
   /sandbox                  Show command isolation and image
   /git                      Inspect the current branch and files
@@ -236,6 +237,15 @@ class Session:
         if cmd == "/issue":
             from . import issues
             issues.handle(self, arg)
+        elif cmd in ("/ci", "/fix-ci"):
+            from . import pull_requests
+            if cmd == "/fix-ci":
+                pull_requests.repair(self)
+            else:
+                result = pull_requests.inspect(self.work)
+                print(safe_display(f"{result['repo']} #{result['number']} " + result["sha"]))
+                for check in result["checks"]:
+                    print(safe_display(check["status"] + "  " + check["name"]))
         elif cmd in jobs.COMMANDS:
             jobs.handle(self, cmd, arg)
         elif cmd == "/solve":

@@ -257,7 +257,7 @@ def collect(session, state):
     print("Pending human review. Use /impact, /apply or /discard.")
 
 
-def handle(session, cmd, arg, *, detached=False):
+def handle(session, cmd, arg, *, detached=False, expected_head=None):
     opts, work = session.opts, session.work
     if getattr(opts, "no_save", False):
         raise ValueError("Durable tasks are disabled by --no-save.")
@@ -311,6 +311,9 @@ def handle(session, cmd, arg, *, detached=False):
         state = dict(parallel=concurrent, project=target.parent.name, id=target.stem, version=1, status="queued", goal=arg,
                      requirements=autonomy.requirements(arg), settings=settings(work, opts), snapshot=snapshot(work),
                      plan=[], cursor=0, review=[], test=None, issues=[], edits={})
+    if expected_head and (state["snapshot"][0][-1] != expected_head or
+                          changes.git(work, "status", "--porcelain")):
+        raise ValueError("Local revision no longer matches the PR.")
     if sessions.sensitive([state, opts.test or []], opts):
         raise ValueError("Possible credential in task or command.")
     if opts.test or PROVIDERS[opts.provider][1] or state.get("parallel"):

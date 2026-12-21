@@ -125,3 +125,81 @@ class Project(unittest.TestCase):
             jobs.run(self.work, self.opts, dest, state)
         stored = jobs.load(dest)
         self.assertEqual((stored["status"], stored["test"], stored["edits"]), ("paused", 1, {"a.py": "A = 2"}))
+
+    def test_rejected_merge_replays_serially(self):
+        state = self.state()
+        (self.root / "b.py").write_text("B = 1")
+        self.work = Workspace(self.root)
+        state.update(goal="Update a.py. Update b.py.", requirements=["Update a.py.", "Update b.py."], parallel=True)
+        state["plan"].append(dict(files=["b.py"], ids=[2], action="B", check="B"))
+        def infer(work, opts, mode, prompt, goal):
+            if mode == "code":
+                work.edit(("a.py", "b.py")[len(work.edits)], "1", "3")
+            return json.dumps([dict(id=i, path=p, evidence="L1", reason="correct", met=True)
+                               for i, p in enumerate(("a.py", "b.py"), 1)])
+        with patch.object(autonomy, "infer", side_effect=infer), patch.object(
+                parallel, "editor", side_effect=[{}, {}]), patch.object(runner, "execute", return_value=(0, "")):
+            autonomy.execute(self.work, self.opts, state, lambda: None, lambda: None)
+        self.assertTrue(state["serial_retry"])
+        self.assertEqual(state["status"], "ready")
+        self.assertEqual(set(state["edits"]), {"a.py", "b.py"})
+
+    def test_ci_repair_is_bound_to_same_repo_clean_sha(self):
+        from cogbot import pull_requests as pr
+        self.init()
+        self.git("remote", "add", "origin", "git@github.com:example/project.git")
+        sha = self.git("rev-parse", "HEAD")
+        row = dict(number=7, headRefOid=sha, isCrossRepository=True,
+                   statusCheckRollup=[dict(name="test", conclusion="FAILURE")])
+        session = SimpleNamespace(work=self.work, opts=self.opts)
+        with patch.object(pr, "gh", return_value=[row]), patch.object(runner, "authorize"), patch.object(jobs, "handle") as handle:
+            with self.assertRaises(ValueError):
+                pr.repair(session)
+            row.update(isCrossRepository=False, headRefOid="0"*40)
+            with self.assertRaises(ValueError):
+                pr.repair(session)
+            row.update(headRefOid=sha)
+            pr.repair(session)
+            handle.assert_called_once()
+            self.assertEqual(handle.call_args.kwargs["expected_head"], sha)
+            self.assertEqual(handle.call_args.args[1], "/background")
+            (self.root/"a.py").write_text("modified")
+            with self.assertRaisesRegex(ValueError, "clean"):
+                pr.repair(session)
+
+    def test_draft_pr_decline_and_revision_guard(self):
+        from cogbot import pull_requests as pr
+        self.init()
+        self.git("remote", "add", "origin", "https://github.com/user/example.git")
+        ref = dict(object=dict(sha=self.git("rev-parse", "HEAD")))
+        with patch.object(pr, "gh", return_value=ref) as gh, patch.object(
+                runner, "authorize", side_effect=ValueError("declined")), self.assertRaisesRegex(ValueError, "declined"):
+            pr.create(self.work, "Fix tests", "dev")
+        self.assertEqual(gh.call_count, 1)
+        with patch.object(pr, "gh", side_effect=[ref, {"object":{"sha":"old"}}]), patch.object(
+                runner, "authorize"), self.assertRaisesRegex(ValueError, "Push"):
+            pr.create(self.work, "Fix tests", "dev")
+        with patch.object(pr, "gh", side_effect=[ref, ref, {"number":19}]) as gh, patch.object(
+                runner, "authorize"):
+            self.assertEqual(pr.create(self.work, "Fix tests", "dev"), 19)
+            self.assertIn("draft=true", gh.call_args.args)
+
+    def test_review_notes_test_output_and_invalidation(self):
+        from cogbot.dashboard_api import Dashboard
+        self.opts.repo, self.opts.resume = self.root, None
+        app = Dashboard(self.opts)
+        self.addCleanup(app.close)
+        def action(name, **kw):
+            return app.request(dict(action=name, rev=app.revision, **kw))["state"]
+        action("configure", text="python check.py && python -m unittest", image="python:3.12-slim")
+        self.assertTrue(runner.protected("check.py", self.opts.test))
+        app.root.edit("a.py", "1", "3")
+        state = action("comment", path="a.py", line=2, text="Use four")
+        self.assertIn("A = 3", state["comments"][0]["context"])
+        with patch.object(runner, "execute", return_value=(0, "ok")):
+            self.assertTrue(action("verify")["verification"]["passed"])
+        app.root.edit("a.py", "3", "4")
+        self.assertIsNone(app.state()["verification"])
+        self.assertEqual(app.state()["comments"], [])
+        with self.assertRaises(ValueError):
+            action("revise")
