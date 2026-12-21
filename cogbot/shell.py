@@ -97,7 +97,7 @@ class Session:
     def __init__(self, opts):
         self.opts = opts
         opts.usage = Usage(opts)
-        self.timeline = Timeline(opts)
+        self.timeline = opts.timeline = Timeline(opts)
         self.review = Review()
         self.changes = changes.Changes(opts)
         self.branch = ""

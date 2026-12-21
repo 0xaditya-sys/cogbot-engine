@@ -155,12 +155,16 @@ with tempfile.TemporaryDirectory() as tmp:
         shell.send('read WORD; echo "$LABEL/$WORD"; echo changed > ../note')
         shell.send("world")
         shell.send("cat ../note")
+        shell.send(r"printf '\033[31mred\033[0m\n'", raw=True)
+        shell.send("\r", raw=True)
         for _ in range(100):
             result = shell.view()["output"]
-            if "hello/world" in result and "changed\n" in result:
+            if "hello/world" in result and "changed\n" in result and "\x1b[31mred\x1b[0m" in result:
                 break
             time.sleep(.1)
         assert "hello/world" in result and "changed\n" in result, result
+        assert "\x1b[31mred\x1b[0m" in shell.view()["raw"]
+        assert "\r" not in result and "\r" in shell.view()["raw"]
         assert (Path(tmp)/"note").read_text() == "before"
     finally:
         shell.close()

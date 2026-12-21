@@ -10,7 +10,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-from cogbot import acp, activity, engine, media, sessions
+from cogbot import acp, engine, media, sessions
 from cogbot.credentials import Keys
 from cogbot.dashboard_api import Dashboard
 from cogbot.tools import Tools
@@ -131,6 +131,8 @@ class Clients(unittest.TestCase):
         term.proc = SimpleNamespace(poll=lambda:None,stdin=SimpleNamespace(write=sent.append,flush=lambda:None))
         term.append("A\r😀")
         self.assertEqual(term.view()["position"],4)
+        self.assertEqual(term.view()["raw"], "A\r😀")
+        self.assertEqual(term.view()["output"], "A😀")
         term.send("\x1b[A",raw=True)
         term.send("echo ok")
         self.assertEqual(sent,[b"\x1b[A",b"echo ok\n"])

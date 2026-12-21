@@ -226,6 +226,7 @@ def infer(work, opts, mode, prompt, goal):
     if mode == "code" and prompt.startswith("Repair the failing proposal"):
         local.retry_goal = goal
     tools = Tools(work, mode)
+    tools.timeline = getattr(opts, "timeline", None)
     tools.restrict()
     tools.guard_tests = tuple(opts.test or ("<no-command>",))
     run = engine.hermes if opts.runtime == "hermes" else engine.portable

@@ -87,8 +87,9 @@ class Terminal:
 
     def view(self):
         with self.lock:
+            raw = "[sensitive output withheld]" if SECRET.search(self.log) else self.log
             return dict(running=self.proc.poll() is None, position=self.position, id=self.name,
-                        output="[sensitive output withheld]" if SECRET.search(self.log) else self.log)
+                        output=raw.replace("\r", ""), raw=raw)
 
     def send(self, text, raw=False):
         if len(text.encode()) > 4096 or "\0" in text or self.proc.poll() is not None:

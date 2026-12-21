@@ -1,3 +1,9 @@
+# Cogbot 0.17 verification
+
+The client tests use local HTTP model fixtures. They check editor context, inline suggestions, diagnostic explanations, ACP permission decisions, cancellation, multi-file application, terminal interaction, upload handling and review controls. The release workflow extracts and launches the platform packages, checks installed CLI runtimes, activates the VS Code extension, and stages updates with real archives and simulated release metadata.
+
+These checks do not measure coding quality against competing agents. The earlier two-task model comparison below remains historical. The 100-issue cohort remains unscored.
+
 # Cogbot 0.16 evaluation
 
 ## Scope

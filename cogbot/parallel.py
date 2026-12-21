@@ -60,6 +60,7 @@ def edit_in_tree(child, work, opts, step, context):
     local.mode, local.history, local.emit = "code", [], None
     local.steps, local.access, local.repairing = min(opts.steps, 12), "files", True
     tools = Tools(child, "code")
+    tools.timeline = getattr(opts, "timeline", None)
     tools.restrict()
     tools.guard_tests = tuple(opts.test or ("<no-command>",))
     tools.write_scope = frozenset(step["files"])

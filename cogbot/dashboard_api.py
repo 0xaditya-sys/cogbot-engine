@@ -151,8 +151,8 @@ class Dashboard:
         if action == "live":
             terminal = self.terminal
             shell_view = terminal.view() if terminal else None
-            if shell_view and sessions.sensitive(shell_view["output"], self.opts):
-                shell_view["output"] = "[sensitive output withheld]"
+            if shell_view and sessions.sensitive(shell_view, self.opts):
+                shell_view["output"] = shell_view["raw"] = "[sensitive output withheld]"
             return dict(shell=shell_view, timeline=self.session.timeline.snapshot(), prompt=self.prompt, stream=self.stream, tasks=self.tasks(), busy=self.lock.locked())
         if action == "approve":
             with self.condition:

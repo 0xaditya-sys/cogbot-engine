@@ -131,6 +131,10 @@ def describe(state, brief=False):
                     f"{len(state.get('replans', []))} replans · reviewer {state.get('reviewer','default')}")
         for trial in state.get("verification", [])[-8:]:
             rows.append(f"  {trial['phase']} · exit {trial['code']} · new failures {trial['new']}")
+    if state.get("events"):
+        rows.append("Recent tool calls")
+        for event in state["events"][-12:]:
+            rows.append(f"  {event['name']} · {event['status']} · {event.get('elapsed', 0)}s")
     if state.get("isolation"):
         rows.append("Isolation  " + state["isolation"])
     if state.get("serial_retry"):
@@ -169,6 +173,12 @@ def run(work, opts, target, state):
         if cancel.exists() or time.monotonic() - start > project.options(opts)["task_minutes"] * 60:
             raise KeyboardInterrupt
 
+    from .activity import Timeline
+    opts = copy(opts)
+    if not getattr(opts, "timeline", None):
+        opts.timeline = Timeline(opts)
+    previous_events = state.get("events", [])
+    first = opts.timeline.serial
     reviewed = None
 
     def persist():
@@ -184,6 +194,11 @@ def run(work, opts, target, state):
             record.pop("workers", None)
         if hasattr(opts, "usage"):
             record["usage"] = opts.usage.report()
+        # Detached progress records retain tool names and timings only.
+        events = [{k: v for k, v in row.items() if k in ("name", "start", "status", "elapsed")}
+                  for row in opts.timeline.snapshot() if row["id"] > first]
+        if events:
+            record["events"] = (previous_events + events)[-40:]
         save(target, record, opts)
         print(safe_display(describe(record, True)), flush=True)
 

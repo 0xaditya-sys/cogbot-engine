@@ -471,6 +471,10 @@ async function send() {
   if ($("editor")) $("editor").readOnly=true;
   try {
     await run(background?"start":"ask",{mode,text,parallel:mode==="parallel",attachments:uploads});
+    if (background && desktop) {
+      const active=(await api("live")).tasks.filter(t=>!t.finished);
+      await desktop.taskState(active.length,false);
+    }
     $("prompt").value="";
     uploads=[];selected=[];
     attachments();
@@ -608,8 +612,8 @@ function shellState(shell) {
       }
       const n=shell.position-offset;
       if (n>0) {
-        if (n>shell.output.length) vt.reset();
-        vt.write(shell.output.slice(-n));
+        if (n>shell.raw.length) vt.reset();
+        vt.write(shell.raw.slice(-n));
         offset=shell.position;
       }
     } else if ($("log").textContent!==shell.output) {

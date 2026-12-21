@@ -2,17 +2,15 @@
 
 Cogbot is a coding assistant for the browser, desktop and terminal. Plan changes, run parallel coding tasks, and review edits across files before applying them.
 
-### Cogbot 0.17 development preview
+### Cogbot 0.17.0
 
-The [preview guide](cogbot/README.md#review-and-thread-workflows) covers split diffs, selective review, undo and redo, saved-message search and session forks. The preview is on the `cogbot-v0.17` branch. Stable downloads below still install 0.16.0.
+[Windows x64](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.17.0/Cogbot-Windows-x64.zip) · [Linux x64](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.17.0/Cogbot-Linux-x64.tar.gz) · [macOS Apple Silicon](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.17.0/Cogbot-macOS-arm64.zip) · [VS Code extension](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.17.0/Cogbot.vsix) · [Checksums and provenance](https://github.com/0xaditya-sys/cogbot-engine/releases/tag/v0.17.0)
 
-### Cogbot 0.16.0
+Extract the desktop archive into a new folder. Launch **Cogbot.exe** on Windows, **Cogbot** on Linux or **Cogbot.app** on Apple Silicon. The Windows app is unsigned and the Mac app is ad hoc signed without notarization. Connect a local or hosted model in Settings. Docker with a prepared Linux image enables isolated verification.
 
-**[Download Windows x64](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.16.0/Cogbot-Windows-x64.zip)** · [Desktop guide](cogbot/README.md#desktop-workflow) · [Release and checksums](https://github.com/0xaditya-sys/cogbot-engine/releases/tag/v0.16.0) · [Test results and limitations](cogbot/BENCHMARKS.md)
+The [client guide](cogbot/README.md) covers the full-screen terminal, selection-aware VS Code commands, ACP, split diffs, selective review, thread forks, message search and opt-in desktop updates. See the [test scope](cogbot/BENCHMARKS.md) for evaluation limits.
 
-Extract the entire archive into its own folder and open **Cogbot.exe**. Choose a project and connect a local or hosted model. The unsigned standalone app bundles Electron and the portable engine. Under Agents → Configure tests, choose a detected suite or enter a command and an installed Linux image. Set time limits and an optional reviewer model under Autonomous task settings. Autonomous tasks use isolated Git worktrees where available and return changes for human review. Review file moves, import updates and deletions together. Inspect baseline and regression results under Plan and evidence. If a batch is interrupted during apply, open Review changes to recover it.
-
-![Cogbot Windows workspace](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.16.0/Cogbot-Preview.png)
+![Cogbot workspace](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.17.0/Cogbot-Preview.png)
 
 ### Stable release for PowerShell
 
