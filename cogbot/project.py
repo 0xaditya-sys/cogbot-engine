@@ -67,7 +67,18 @@ def analyze(files):
     checks.sort(key=lambda t: (t[0] != ".", t[0], t[1]))
     commands = [cmd if folder == "." else ["/bin/sh", "-ec", "cd ./" + shlex.quote(folder) + " && " + shlex.join(cmd)]
                 for folder, cmd in checks if re.fullmatch(r"[\w./ -]+", folder)]
-    return dict(packages=sorted(packages)[:60], frameworks=sorted(frameworks), languages=sorted(languages),
+    architecture = []
+    if len(packages) > 1:
+        architecture.append("multi-package")
+    if frameworks & {"react", "next", "vue", "svelte", "angular"}:
+        architecture.append("web client")
+    if frameworks & {"django", "fastapi", "flask", "express", "spring", "axum"}:
+        architecture.append("web service")
+    if any(p.endswith((".proto", ".graphql", ".graphqls")) for p in files):
+        architecture.append("schema-driven APIs")
+    if any("migrations" in Path(p).parts for p in files):
+        architecture.append("database migrations")
+    return dict(architecture=architecture, packages=sorted(packages)[:60], frameworks=sorted(frameworks), languages=sorted(languages),
                 dependencies=sorted(dependencies)[:50], checks=commands[:30])
 
 
@@ -95,7 +106,16 @@ def targeted(work, command):
     # Narrow only known, argument-free suites. No shell expansion of repository names.
     if command[:2] == ["/bin/sh", "-ec"] and len(command) == 3:
         command = shlex.split(command[2])
-    tests = [p for p in impacted(work) if p.endswith(".py") and re.fullmatch(r"[\w./-]+", p)]
+    affected = impacted(work)
+    if command == ["node", "--test"]:
+        names = [p for p in affected if p.endswith((".js", ".mjs", ".cjs"))
+                 and re.fullmatch(r"[\w./-]+", p)]
+        return command + ["./"+p for p in names[:16]] if names else []
+    if command == ["go", "test", "./..."]:
+        folders = sorted({str(Path(p).parent) for p in affected if p.endswith("_test.go")
+                          and re.fullmatch(r"[\w./-]+", p)})
+        return ["go", "test", *["./"+f for f in folders[:16]]] if folders else []
+    tests = [p for p in affected if p.endswith(".py") and re.fullmatch(r"[\w./-]+", p)]
     if not tests:
         return []
     if command in (["pytest"], ["pytest", "-q"], ["python", "-m", "pytest"], ["python", "-m", "pytest", "-q"]):

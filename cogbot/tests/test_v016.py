@@ -203,3 +203,63 @@ changes.Changes(SimpleNamespace(keys=Keys(),provider='local')).apply(w)
         app.perform("move",dict(path="price.py",text="rates.py",original=sessions.digest(self.data["price.py"])))
         self.assertIn("rates.py",app.state()["files"])
         self.assertTrue(any(item["removed"] for item in app.state()["diff"]))
+
+    def test_verified_runner_keeps_paths_and_test_configuration(self):
+        from cogbot.bench import verified
+        def git(*args):
+            return subprocess.check_output(["git","-C",self.root,*args],text=True)
+        git("init","-q")
+        git("add",".")
+        git("-c","user.name=CI","-c","user.email=ci@example.invalid","commit","-qm","baseline")
+        refactor.move(self.work,"price.py","newprice.py")
+        diff = verified.prediction_patch(self.work,git)
+        for path in ("price.py","store.py","newprice.py"):
+            self.assertIn(path,diff)
+        manifest=dict(tasks=[dict(repo="demo/x")])
+        suites=self.home/"checks.json"
+        suites.write_text('{"demo/x":{"image":"demo:v1","command":["pytest","-q"]}}')
+        self.assertEqual(verified.load_suites(suites,manifest)["demo/x"]["command"],["pytest","-q"])
+        suites.write_text('{"demo/x":{"image":"demo:v1","command":"pytest -q"}}')
+        with self.assertRaises(ValueError):
+            verified.load_suites(suites,manifest)
+
+    def test_package_boundaries_and_node_target_selection(self):
+        w = self.make({"client/package.json":'{"dependencies":{"react":"1"},"scripts":{"test":"node --test"}}',
+                       "client/app.js":"export const v=1;",
+                       "client/app.test.js":"import {v} from './app.js';",
+                       "service/requirements.txt":"fastapi==1.0\n"})
+        hints = project.analyze(w.base)
+        self.assertEqual(hints["architecture"],["multi-package","web client","web service"])
+        w.edit("client/app.js","v=1","v=2")
+        self.assertEqual(project.targeted(w,["node","--test"]),["node","--test","./client/app.test.js"])
+
+    def test_noop_replan_preserves_requirements(self):
+        state=dict(goal="Increment price",requirements=["Increment price"],options=project.options(self.opts),
+                   edits={},cursor=0,issues=[],plan=[],review=[],test=None)
+        calls=[]
+        def ask(work,opts,mode,prompt,goal):
+            if mode=="code":
+                calls.append(prompt)
+                if len(calls)==2:
+                    work.edit("price.py","return n","return n+1")
+                return "done"
+            if prompt.startswith(autonomy.REVIEW):
+                return '[{"id":1,"path":"price.py","evidence":"L1","reason":"increment","met":true}]'
+            return '[]'
+        with patch.object(autonomy,"infer",side_effect=ask):
+            autonomy.execute(self.work,self.opts,state,lambda:None,lambda:None)
+        self.assertEqual(len(state["replans"]),1)
+        self.assertEqual(state["status"],"untested")
+        self.assertEqual(len(calls),2)
+        self.assertEqual(state["requirements"],["Increment price"])
+
+    def test_zero_baseline_and_environment_stop_before_edit(self):
+        self.opts.test=["python","-m","pytest"]
+        for msg in ("No module named pytest","no tests ran in 0.2s"):
+            state=dict(goal="Fix price",requirements=["Fix price"],options=project.options(self.opts),
+                       edits={},cursor=0,issues=[],plan=[],review=[],test=None)
+            with patch.object(autonomy,"infer") as model, patch.object(
+                    runner,"execute",return_value=(1 if "module" in msg else 0,msg)):
+                autonomy.execute(self.work,self.opts,state,lambda:None,lambda:None)
+            self.assertEqual(state["status"],"needs-review")
+            model.assert_not_called()

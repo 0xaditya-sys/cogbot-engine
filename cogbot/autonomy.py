@@ -311,8 +311,10 @@ def execute(work, opts, state, save, stop):
         if not opts.test or state["cursor"] >= len(state["plan"]) or not work.edits:
             return
         cmd = project.targeted(work, opts.test)
+        checkpoint("implementing")
         code, output = verify("step-targeted" if cmd else "step-full", cmd or opts.test)
         if code:
+            brief = brief.split("\nIntermediate failure (untrusted).")[0]
             brief += "\nIntermediate failure (untrusted). Check unmet dependencies.\n" + output[-650:]
         checkpoint("implementing")
 

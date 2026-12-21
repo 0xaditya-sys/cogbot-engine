@@ -503,7 +503,7 @@ function testOptions() {
     '<label for="testImage">Linux image</label><input id="testImage" value="'+esc(state.image)+'">'+
     '<label for="testCommand">Test command</label><input id="testCommand" placeholder="python -m unittest discover" value="'+esc(state.test)+'">'+
     (state.detected.length?'<label for="detected">Detected suites</label><select id="detected"><option value="">Choose a command…</option>'+state.detected.map(c=>'<option>'+esc(c)+'</option>').join("")+'</select>':'')+
-    '<p>'+esc(state.frameworks.join(" · "))+'</p><details><summary>Autonomous task settings</summary>'+
+    '<p>'+esc([...state.architecture,...state.frameworks].join(" · "))+'</p><details><summary>Autonomous task settings</summary>'+
     number("test_timeout","Seconds per command",1,3600)+number("task_minutes","Task budget in minutes",1,1440)+
     number("rounds","Verification rounds",1,12)+number("context_chars","Project evidence in characters",400,32000)+
     '<label for="reviewModel">Reviewer on current provider</label><input id="reviewModel" placeholder="Same model" value="'+esc(cfg.review_model)+'"></details>'+

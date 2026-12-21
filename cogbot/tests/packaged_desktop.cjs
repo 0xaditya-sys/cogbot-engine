@@ -25,6 +25,7 @@ const assert = require("node:assert/strict");
     assert.equal(await page.evaluate(()=>typeof require),"undefined");
     assert.equal(await page.evaluate(()=>window.cogbotDesktop.platform),"win32");
     assert.equal(await desktop.evaluate(({app})=>app.isPackaged),true);
+    assert.equal(await desktop.evaluate(({app})=>app.getVersion()),"0.16.0");
     await page.screenshot({animations:"disabled",path:"captures/windows.png"});
     await page.keyboard.press("Control+Equal");
     await page.waitForFunction(async()=> (await window.cogbotDesktop.recent()).zoom>1);
@@ -96,7 +97,9 @@ const assert = require("node:assert/strict");
     assert.ok(!fs.existsSync(path.join(folder,"lib","renamed.py")));
     await page.locator("[data-act=discard]").click();
     await page.locator("[data-act=confirm]").click();
-    await page.locator(".fileDiff").waitFor({state:"detached"});
+    await page.waitForFunction(()=>document.querySelectorAll(".fileDiff").length===0);
+    assert.equal(fs.readFileSync(path.join(folder,"sample.py"),"utf8"),"print('hello')\n");
+    assert.ok(!fs.existsSync(path.join(folder,"lib","renamed.py")));
     assert.deepEqual(errors,[]);
     console.log("The extracted Windows desktop app opened Atlas, staged a proposal and discarded it.");
   } finally {

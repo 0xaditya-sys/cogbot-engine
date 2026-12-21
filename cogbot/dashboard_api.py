@@ -132,7 +132,7 @@ class Dashboard:
             display = ""
         info = project.analyze(w.base)
         detected = [cmd[-1] if cmd[:2] == ["/bin/sh", "-ec"] else shlex.join(cmd) for cmd in info["checks"]]
-        return dict(test=display, detected=detected, options=project.options(o), frameworks=info["frameworks"],
+        return dict(test=display, detected=detected, options=project.options(o), frameworks=info["frameworks"], architecture=info["architecture"],
                     interrupted=s.changes.journal(w).is_file(), commands=self.commands, verification=self.verification, comments=self.notes(w),
                     rev=self.revision, project=w.root.name, root=str(w.root), version=__version__,
                     git=w.git, branch=changes.branch(w), remote=remote(w),
@@ -191,7 +191,7 @@ class Dashboard:
         s, o = self.session, self.opts
         w = s.work
         text = data.get("text", "")
-        if not isinstance(text, str) or len(text) > 600000 or sessions.sensitive(text, o):
+        if not isinstance(text, str) or len(text) > 2 * 1024 * 1024 or sessions.sensitive(text, o):
             raise ValueError("Invalid, oversized or sensitive input.")
         if action in {"model", "models", "new", "resume", "refresh", "issue", "collect", "start", "continue"} and w.edits:
             raise ValueError("Review and apply or discard pending edits first.")

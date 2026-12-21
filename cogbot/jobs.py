@@ -200,6 +200,10 @@ def run(work, opts, target, state):
         last.update(status="cancelled" if isinstance(exc, KeyboardInterrupt) else "paused",
                     error="Stopped at a checkpoint." if isinstance(exc, KeyboardInterrupt) else
                     f"Worker stopped ({type(exc).__name__}). Check model, project and test settings before /continue.")
+        if isinstance(exc, subprocess.TimeoutExpired):
+            last["error"] = "Command timed out. Inspect test duration. For a larger timeout start a new task."
+        elif isinstance(exc, ValueError) and str(exc).startswith(("Docker could not run", "Docker is required")):
+            last["error"] = "Check that Docker is running and the selected Linux image contains the executable and dependencies. Then continue."
         last.pop("workers", None)
         save(target, last, opts)
         if isinstance(exc, KeyboardInterrupt):
@@ -340,7 +344,7 @@ def handle(session, cmd, arg, *, detached=False, expected_head=None):
         runner.authorize(f"{concurrency}{details}\n{opts.provider} / {opts.model} · review {reviewer} · "
                          f"up to {autonomy.MAX_STEPS * 2 + rounds * 4 + 1} model turns of {min(opts.steps,12)} steps, "
                          f"{budget['task_minutes']} min checked between calls. Baseline, intermediate, "
-                         f"affected Python tests and full checks · at most {runs} Docker runs "
+                         f"affected Python, Node or Go tests and full checks · at most {runs} Docker runs "
                          f"({budget['test_timeout']}s each). Selected source and test feedback go to these models. "
                          "Model usage may cost money. No automatic apply.", "auto")
     if fresh:

@@ -337,6 +337,7 @@ class Session:
             import shlex
             path, destination = shlex.split(arg) if cmd == "/move" else (arg, "")
             print(move(self.work, path, destination))
+            self.checkpoint()
             ui.show_diff(self.work)
         elif cmd == "/detect":
             from .project import analyze
