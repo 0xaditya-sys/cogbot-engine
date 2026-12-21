@@ -1,0 +1,4 @@
+{"run":50711634711,"job":156483223412,"model":"qwen3.5:9b","scenario":"pricing","status":"ready","passed":true,"held_out":null,"files":["pricing.py","store.py"],"steps":2,"rounds":1,"supported":2,"requirements":2}
+{"run":50711634711,"job":156483223766,"model":"gemma4:e4b","scenario":"stock","status":"ready","passed":true,"held_out":true,"files":["cart.py","label.py","stock.py"],"steps":1,"rounds":2,"supported":3,"requirements":3}
+{"run":50711634711,"job":156483223774,"model":"gemma4:e4b","scenario":"pricing","status":"ready","passed":true,"held_out":null,"files":["pricing.py","store.py"],"steps":2,"rounds":1,"supported":2,"requirements":2}
+{"run":50711634711,"job":156483223820,"model":"qwen3.5:9b","scenario":"stock","status":"ready","passed":true,"held_out":true,"files":["cart.py","label.py","stock.py"],"steps":1,"rounds":1,"supported":3,"requirements":3}

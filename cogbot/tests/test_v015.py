@@ -269,3 +269,11 @@ class Project(unittest.TestCase):
             verified.read_predictions(path, manifest)
         with self.assertRaises(ValueError):
             verified.score(manifest, dict(resolved_ids=["other"], error_ids=[]))
+        ids = [c["instance_id"] for c in cases]
+        report = dict(submitted_ids=ids, resolved_ids=ids[:3], error_ids=ids[3:4],
+                      unresolved_ids=ids[4:99], empty_patch_ids=ids[99:])
+        self.assertEqual(verified.score(manifest, report)["resolved"], 3)
+        for change in (dict(submitted_ids=ids[:-1]), dict(empty_patch_ids=[]),
+                       dict(error_ids=ids[:4])):
+            with self.assertRaises(ValueError):
+                verified.score(manifest, dict(report, **change))

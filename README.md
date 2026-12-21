@@ -2,13 +2,13 @@
 
 Cogbot is a coding assistant for the browser, desktop and terminal. Plan changes, run parallel coding tasks, and review edits across files before applying them.
 
-### Cogbot v0.15 standalone Windows preview
+### Cogbot 0.15.0
 
-[Open the preview builds](https://github.com/0xaditya-sys/cogbot-engine/actions/workflows/cogbot-dashboard.yml?query=branch%3Acogbot-v0.15) · [Desktop guide](cogbot/README.md#open-a-project) · [Tests](cogbot/tests)
+**[Download Windows x64](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.15.0/Cogbot-Windows-x64.zip)** · [Desktop guide](cogbot/README.md#desktop-workflow) · [Release and checksums](https://github.com/0xaditya-sys/cogbot-engine/releases/tag/v0.15.0) · [Test results and limitations](cogbot/BENCHMARKS.md)
 
-Sign in to GitHub and open a successful preview run. Download **Cogbot-Windows-x64** under Artifacts, extract the entire ZIP into its own directory and run **Cogbot.exe**. Choose a project, then configure a local model server or hosted provider in Settings. The portable preview bundles Electron and the Python engine. It runs without Edge or Chrome. This preview is unsigned and build artifacts expire.
+Extract the entire archive into its own folder and open **Cogbot.exe**. Choose a project and connect a local or hosted model. The unsigned standalone app bundles Electron and the portable engine. Use Agents → Configure tests to select an installed Docker image and a test command. Autonomous tasks use isolated Git worktrees where available and return changes for human review. You can comment on changed lines, run checks, request repairs and inspect local apps in the built-in preview.
 
-The [v0.14.0 stable release](https://github.com/0xaditya-sys/cogbot-engine/releases/tag/v0.14.0) still uses browser app mode. The installer below follows stable.
+![Cogbot Windows workspace](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.15.0/Cogbot-Preview.png)
 
 ### Stable release for PowerShell
 

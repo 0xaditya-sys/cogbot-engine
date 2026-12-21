@@ -160,7 +160,10 @@ def score(manifest, report):
     multi = {r["instance_id"] for r in manifest["tasks"] if r["multiple"]}
     resolved = set(report["resolved_ids"])
     errors = set(report["error_ids"])
-    if not (resolved | errors) <= ids or resolved & errors:
+    submitted = report.get("submitted_ids", [])
+    groups = [resolved, errors, set(report.get("unresolved_ids", [])), set(report.get("empty_patch_ids", []))]
+    if (len(submitted) != len(ids) or set(submitted) != ids or
+            set.union(*groups) != ids or sum(map(len, groups)) != len(ids)):
         raise ValueError("Report does not match this benchmark")
     return dict(resolved=len(resolved), attempts=len(ids), multi_file=len(resolved & multi),
                 multi_file_attempts=len(multi), errors=len(errors))

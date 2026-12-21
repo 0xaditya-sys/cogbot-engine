@@ -1,3 +1,33 @@
+# Cogbot 0.15 evaluation
+
+## Live autonomous checks
+
+[Four GitHub Actions runs](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50711634711) used Ollama on CPU, full Hermes, disposable Git worktrees and Docker. Each of the two tasks ran once per model on the isolation and repair implementation at `a58bc149`. This is a smoke test on familiar tasks. It does not measure general success on unseen repositories or establish a ranking.
+
+| Model | Pricing, two files | Inventory, three files | Held-out inventory checks |
+|---|---|---|---|
+| Qwen 3.5 9B | Passed in one round | Passed in one round | Passed |
+| Gemma 4 E4B | Passed in one round | Passed in two rounds | Passed |
+
+[Records](bench/autonomy-v0.15.jsonl) · [Task definitions, test commands and extra assertions](bench/autonomous.py)
+
+## Real-repository benchmark
+
+[100 fixed issues](bench/verified-100.json) from [SWE-bench Verified](https://huggingface.co/datasets/princeton-nlp/SWE-bench_Verified) cover ten repositories. A deterministic hash orders 40 issues with multi-file reference patches and 60 with single-file patches. This is a custom subset. The issues are public and may occur in model training data. They were excluded from Cogbot's earlier fixture suites. The manifest pins the dataset revision, base commits and issue hashes. Neither the reference patch nor the evaluation tests are included in the agent's prompt. The agent can read tests already in the base repository.
+
+Use a dedicated Linux evaluation machine with Git, Docker, adequate image storage, Python and Ollama. Keep secrets off the evaluator. Pull the desired model first. Install the compatible upstream grader with `python -m pip install swebench==4.1.0`. Inference runs the portable file-only planner and repair loop without a project-specific test command. Each task has 1,800 seconds by default. The official Docker harness runs repository tests separately against each submitted patch. It does not feed hidden tests back into inference.
+
+```sh
+python cogbot/bench/verified.py validate
+python cogbot/bench/verified.py predict --model qwen3.5:9b --output qwen.jsonl
+python cogbot/bench/verified.py grade --output qwen.jsonl
+python cogbot/bench/verified.py score --report PATH_TO_GRADER_REPORT.json
+```
+
+Use a separate output file per model. Prediction resumes by issue ID. Failed attempts and timeouts keep empty patches so all 100 attempts count. The grader also accepts a complete predictions file from an external client in the same format. Check for infrastructure errors before reporting a score. The frozen cohort and grader checks are separate from an agent evaluation. No full 100-issue score is claimed here.
+
+The [reference check](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50713148742) validated the manifest and accepted the original SymPy 24443 fix. For Requests 1724, the original fix passed 86 tests and failed two HTTP tests, `test_mixed_case_scheme_acceptable` and `test_unicode_multipart_post`. The cause is unresolved. Keep the case in the cohort and investigate before publishing any model score. Neither result measures Cogbot.
+
 # Cogbot 0.13 evaluation
 
 The [fixture validation](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50613587751) checked 100 broken projects and their reference fixes. The [three external clients](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50613695827) and [Cogbot](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/50614025433) use the same task, grader and telemetry files. The [scorecard workflow](../.github/workflows/cogbot-scorecard.yml) checks both scorecards and requires 800 unique records per comparison. A green job means the runner worked. Check the graded outcomes for model performance.
