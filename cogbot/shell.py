@@ -8,6 +8,7 @@ from .streaming import Display
 from .index import pending_impact
 from . import ui, runner, changes, lsp, jobs, contracts
 from .ui import paint, show_diff
+from .review import Review
 from .usage import Usage
 from .providers import PROVIDERS, probe, valid_id
 from .tools import Tools
@@ -59,6 +60,9 @@ HELP = """
   /lsp                      Configure a trusted language server
   /usage  /rates            Inspect tokens, context and USD estimates
   /check                    Run local checks without a model
+  /hunks                    Number changes for partial review
+  /keep IDS  /reject IDS    Keep only or drop listed hunks, separated by spaces
+  /review-undo  /review-redo  Reverse a selection before applying
   /diff  /apply  /discard   Review, approve or drop pending edits
   /status  /refresh         Inspect the session or refresh project files
   /clear  /exit             Clear chat or leave Cogbot
@@ -90,6 +94,7 @@ class Session:
     def __init__(self, opts):
         self.opts = opts
         opts.usage = Usage(opts)
+        self.review = Review()
         self.changes = changes.Changes(opts)
         self.branch = ""
         opts.history = []
@@ -100,6 +105,7 @@ class Session:
         self.loaded = False
 
     def reset(self):
+        self.review.reset()
         self.opts.history = []
         self.messages = []
         self.session_id = None
@@ -388,6 +394,16 @@ class Session:
             opts.mode = cmd[1:]
             if arg:
                 self.ask(arg)
+        elif cmd == "/hunks":
+            self.review.show(self.work)
+        elif cmd in ("/keep", "/reject", "/review-undo", "/review-redo"):
+            action = cmd.removeprefix("/").removeprefix("review-")
+            if action in ("undo", "redo") and arg:
+                raise ValueError("Review history commands take no arguments.")
+            self.review.change(self.work, action, [int(n) for n in arg.split()], cli=True)
+            self.checkpoint()
+            show_diff(self.work)
+            print("Review updated in memory. Recheck the remaining proposal before /apply.")
         elif cmd == "/diff":
             show_diff(self.work)
             if self.work.edits:
@@ -396,6 +412,7 @@ class Session:
             show_diff(self.work)
             if self.work.edits and input("Type apply to save the displayed changes > ") == "apply":
                 print("Applied:", ", ".join(self.changes.apply(self.work)))
+                self.review.reset()
                 self.loaded = True
                 self.checkpoint()
         elif cmd == "/discard":

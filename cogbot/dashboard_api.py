@@ -8,6 +8,7 @@ import secrets
 import threading
 
 from .terminal import Terminal
+from . import review
 from . import contracts, extensions, pull_requests, project
 from . import __version__, changes, issues, jobs, providers, runner, sessions, shell
 
@@ -137,7 +138,7 @@ class Dashboard:
                     rev=self.revision, project=w.root.name, root=str(w.root), version=__version__,
                     git=w.git, branch=changes.branch(w), remote=remote(w),
                     files=sorted(w.files()), edits=sorted(w.edits), skipped=w.skipped,
-                    diff=[dict(path=p, removed=w.edits[p] is None, lines=lines[2:]) for p, lines in w.file_diffs()], messages=list(s.messages), recent=self.recent(), session=s.session_id,
+                    diff=review.describe(w), review=s.review.sync(w), messages=list(s.messages), recent=self.recent(), session=s.session_id,
                     mode=o.mode, runtime=o.runtime, provider=o.provider, model=o.model, port=o.port,
                     providers={k: bool(v[1]) for k, v in providers.PROVIDERS.items()},
                     usage=o.usage.report(), stats=[dict(provider=k[0], model=k[1], calls=v[0],
@@ -219,10 +220,15 @@ class Dashboard:
                 text = text.replace("\r\n", "\n").replace("\n", "\r\n")
             w.edit(path, old or "", text, whole=True)
             s.checkpoint()
+        elif action == "selectHunks":
+            s.review.change(w, data.get("decision"), data.get("ids"))
+            self.verification = None
+            s.checkpoint()
         elif action == "apply":
             if not w.edits or data.get("confirm") != "apply":
                 raise ValueError("Review the current changes before applying.")
             files = s.changes.apply(w)
+            s.review.reset()
             s.loaded = True
             s.checkpoint()
             return f"Applied {len(files)} file(s)"

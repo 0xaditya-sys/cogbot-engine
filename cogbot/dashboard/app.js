@@ -595,31 +595,91 @@ function prPanel(){
     '<div class="row wrap">'+button("checks","Refresh checks")+button("watch",watched?"Stop watching":"Watch CI","outline",'id="watch"')+button("draft","Create draft")+'</div><div id="ci"></div></div>';
 }
 
+let splitView = false;
+function codeLine(text,path) {
+  if (!/\.(py|pyi|[jt]sx?|go|rs|java|c|cpp|h|json|css)$/.test(path) || text.length>3000) return esc(text);
+  const tokens=/(#[^\n]*|\/\/[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|\b(def|class|import|export|from|if|else|elif|for|in|return|function|const|let|var|async|await|new|try|except|catch|throw|raise|true|false|null|True|False|None|fn|pub|func|type|interface|struct|switch|case|match|while|break|continue|yield|with|as)\b|\b\d+(?:\.\d+)?\b/g;
+  let out="",pos=0;
+  for (const m of text.matchAll(tokens)) {
+    const kind=m[2]?"keyword":!m[1]?"number":/^(#|\/)/.test(m[0])?"comment":"string";
+    out+=esc(text.slice(pos,m.index))+'<em class="'+kind+'">'+esc(m[0])+'</em>';
+    pos=m.index+m[0].length;
+  }
+  return out+esc(text.slice(pos));
+}
+function hunkRows(file,f,h,end) {
+  let old=h.old, next=h.new, out="";
+  const lines=file.lines;
+  const cell=(i,a,b)=>{
+    if (i===null) return '<div class="blank"></div>';
+    const line=lines[i], kind=line[0]==="+"?"plus":line[0]==="-"?"minus":"context";
+    const attr=kind==="context"?"":' data-act="note" data-id="'+f+':'+i+'" title="Comment on this line" role="button" tabindex="0"';
+    const note=state.comments.find(n=>n.path===file.path&&n.line===i);
+    const num=n=>'<small aria-hidden="true">'+(n||"")+'</small>';
+    return '<div class="codeLine '+kind+'"'+attr+'>'+num(a)+(splitView?"":num(b))+
+      '<code>'+esc(line[0])+codeLine(line.slice(1).replace(/\r?\n$/,""),file.path)+'</code>'+
+      (note?'<span class="reviewNote">'+esc(note.text)+'</span>':"")+'</div>';
+  };
+  for (let i=h.line+(lines[h.line].startsWith("@@")?1:0);i<end;) {
+    if (!splitView) {
+      out+=cell(i,lines[i][0]==="+"?null:old++,lines[i][0]==="-"?null:next++);
+      i++;
+    } else if (lines[i][0]===" ") {
+      out+=cell(i,old++)+cell(i,next++);
+      i++;
+    } else {
+      let minus=i;
+      while (i<end && lines[i][0]==="-") i++;
+      let plus=i,mid=i;
+      while (i<end && lines[i][0]==="+") i++;
+      if (i===minus) {i++;continue;}
+      while (minus<mid || plus<i) {
+        out+=(minus<mid?cell(minus++,old++):cell(null))+(plus<i?cell(plus++,next++):cell(null));
+      }
+    }
+  }
+  return out;
+}
+function markedHunks() {
+  return Array.from(document.querySelectorAll(".pickHunk:checked"),el=>Number(el.value));
+}
+function selectionBar() {
+  const n=markedHunks().length, total=document.querySelectorAll(".pickHunk").length;
+  $("batchActions").innerHTML=n?
+    '<small>'+n+' selected</small>'+button("clearPicks","Clear","")+
+    button("reject","Reject selected","danger")+(n<total?button("keep","Keep only selected","primary"):""):
+    button("discard","Discard","danger")+button("apply","Apply all","primary");
+}
 function changes() {
+  const undo=button("reviewUndo","Undo selection","outline",state.review.undo?"":"disabled");
+  const redo=button("reviewRedo","Redo selection","outline",state.review.redo?"":"disabled");
   if (!state.edits.length) {
     $("content").innerHTML='<h3>No proposed changes</h3><p>Stage an edit in Files or ask Cogbot to change your project.</p>'+
-      button("files","Browse files")+(state.interrupted?button("recover","Recover interrupted apply","primary"):button("undo","Undo last apply",""))+testActions();
+      (state.review.undo?undo:"")+button("files","Browse files")+(state.interrupted?button("recover","Recover interrupted apply","primary"):button("undo","Undo last apply",""))+testActions();
     return;
   }
   let html="", add=0, del=0;
   for (const [f,file] of state.diff.entries()) {
-    html+='<details class="fileDiff" open><summary>'+esc(file.path)+(file.removed?' · Deleted':'')+'</summary><pre>' ;
-    for (const [i,line] of file.lines.entries()) {
-      const cls=line.startsWith("+")?"plus":line.startsWith("-")?"minus":line.startsWith("@@")?"hunk":"";
-      if (cls==="plus") add++;
-      if (cls==="minus") del++;
-      const changed=cls==="plus"||cls==="minus";
-      const note=state.comments.find(n=>n.path===file.path&&n.line===i);
-      const target=changed?' data-act="note" data-id="'+f+':'+i+'" title="Comment on this line" role="button" tabindex="0"':"";
-      html+='<span class="'+cls+'"'+target+'>'+esc(line.trimEnd())+'</span>';
-      if (note) html+='<span class="reviewNote">'+esc(note.text)+'</span>';
+    html+='<details class="fileDiff" open><summary>'+esc(file.path)+(file.removed?' · Deleted':file.created?' · Added':'')+'</summary>';
+    for (const [j,h] of file.hunks.entries()) {
+      const caption=file.lines[h.line].startsWith("@@")?file.lines[h.line].trim():"Empty file";
+      html+='<section class="chunk"><label class="hunk"><input class="pickHunk" type="checkbox" value="'+h.id+
+        '" aria-label="Select hunk '+h.id+' in '+esc(file.path)+'"><b>#'+h.id+'</b> '+esc(caption)+'</label>'+
+        (splitView?'<div class="compare"><small>Original</small><small>Proposed</small></div>':"")+
+        '<div class="codeRows'+(splitView?" compare":"")+'">'+hunkRows(file,f,h,file.hunks[j+1]?.line??file.lines.length)+'</div></section>';
     }
-    html+="</pre></details>";
+    for (const line of file.lines) {
+      if (line[0]==="+") add++;
+      if (line[0]==="-") del++;
+    }
+    html+="</details>";
   }
-  $("content").innerHTML='<div class="row wrap"><b>'+state.edits.length+(state.edits.length===1?" file":" files")+'</b><span class="pass">+'+add+
-    '</span><span class="danger">−'+del+'</span><span class="grow"></span>'+button("discard","Discard","danger")+
-    button("apply","Apply all","primary")+'</div>'+testActions()+
-    '<p>Select a changed line to comment.</p>'+html+(state.comments.length?button("revise","Send review notes ("+state.comments.length+")","primary"):"");
+  $("content").innerHTML='<div class="reviewBar"><div class="row wrap"><b>'+state.edits.length+(state.edits.length===1?" file":" files")+'</b><span class="pass">+'+add+
+    '</span><span class="danger">−'+del+'</span><div class="grow"></div><div id="batchActions" class="row wrap"></div></div>'+
+    '<div class="row wrap">'+button("splitView",icon("split")+(splitView?"Unified":"Split view"))+undo+redo+'</div></div>'+testActions()+
+    '<p>Select hunks to revise the proposal or click a changed line to comment.</p>'+html+(state.comments.length?button("revise","Send review notes ("+state.comments.length+")","primary"):"");
+  selectionBar();
+  $("content").querySelectorAll(".pickHunk").forEach(el=>el.onchange=selectionBar);
   $("content").querySelectorAll("[data-act=note]").forEach(line=>{
     line.onclick=()=>reviewLine(line.dataset.id);
     line.onkeydown=e=>{if (e.key==="Enter"||e.key===" ") {e.preventDefault();line.click();}};
@@ -908,6 +968,22 @@ async function action(name,id) {
       await run("refresh");
       if (current && state.files.includes(current)) return read(current);
       $("file").innerHTML="";return;
+    case "splitView": {
+      const picks=markedHunks();
+      splitView=!splitView;
+      changes();
+      document.querySelectorAll(".pickHunk").forEach(el=>el.checked=picks.includes(Number(el.value)));
+      return selectionBar();
+    }
+    case "clearPicks":
+      document.querySelectorAll(".pickHunk").forEach(el=>el.checked=false);
+      return selectionBar();
+    case "keep": case "reject": case "reviewUndo": case "reviewRedo": {
+      const decision=({reviewUndo:"undo",reviewRedo:"redo"})[name]||name;
+      await run("selectHunks",{decision,ids:markedHunks()});
+      current="";
+      return toast("Proposal updated. No files written.");
+    }
     case "discard": case "apply":
       return modal(name==="apply"?"Apply all changes?":"Discard all changes?",
         "<p>"+(name==="apply"?"Write the reviewed proposal to disk.":"Remove the pending edits from this session.")+"</p><pre>"+
@@ -967,6 +1043,13 @@ document.addEventListener("keydown",e=>{
   }
   if (e.ctrlKey||e.metaKey) {
     const key=e.key.toLowerCase();
+    if (tab==="changes" && !e.target.closest("input:not(.pickHunk),textarea,[contenteditable]") && (key==="z"||key==="y")) {
+      const redo=key==="y"||e.shiftKey;
+      if (redo?state.review.redo:state.review.undo) {
+        e.preventDefault();
+        return action(redo?"reviewRedo":"reviewUndo").catch(error);
+      }
+    }
     if (key==="c" && shellActive && e.target===$("command") && e.target.selectionStart===e.target.selectionEnd) {
       e.preventDefault();
       return api("shellInput",{text:"\x03"}).catch(error);

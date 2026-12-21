@@ -190,3 +190,27 @@ dialog label.row{display:flex}
 #feedback{background:#151515;border:1px solid #414141;width:100%;border-radius:9px;resize:vertical;padding:10px}
 #ci p{font-size:13px;margin-top:10px;color:var(--soft)}
 @media(max-width:850px){.windows #openMenu{display:none}}
+
+/* Proposal review shares the same diff coordinates in both layouts. */
+.reviewBar{position:sticky;top:-18px;z-index:1;background:#141415f7;padding:12px 0;border-bottom:1px solid var(--line);margin-top:-12px}
+.reviewBar>.row+.row{margin-top:8px}
+.reviewBar button{font-size:12px;padding:5px 9px}
+#desk:has(#pane:not([hidden]) .compare) #pane{flex:2.5}
+.chunk .hunk{display:flex;align-items:center;gap:9px;padding:6px 10px;font:12px var(--mono);cursor:pointer}
+.chunk .pickHunk{width:15px;height:15px;padding:0;margin:0;accent-color:#a2ccff;cursor:pointer}
+.chunk:has(:checked){outline:1px solid #7cb9f8;outline-offset:-1px}
+.compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.compare>small{padding:5px 10px;background:#202124}
+.compare>:nth-child(even){border-left:1px solid #ffffff13}
+.codeRows{padding:4px 0}
+.codeLine{display:flex;flex-wrap:wrap;min-width:0;align-items:baseline}
+.codeLine small{flex:none;width:4ch;margin:0 4px;text-align:right;user-select:none;color:#999;font:11px var(--mono)}
+.codeLine code{flex:1;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.65 var(--mono);padding:0 6px}
+.codeLine .reviewNote{width:100%}
+.codeLine em{font-style:normal}
+.codeLine .keyword{color:#c6adff}
+.codeLine .string{color:#eccc98}
+.codeLine .number{color:#9bceff}
+.codeLine .comment{color:#a2aaa4}
+.blank{background:#1b1b1b}
+@media(max-width:550px){.compare .codeLine small{display:none}.reviewBar{position:static}}
