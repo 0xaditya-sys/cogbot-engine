@@ -319,6 +319,13 @@ def run(tools, opts, task):
             current = "\n".join(p + "\n" + src for p, src in tools.work.files().items())
             cls = proposals.constrained(focused_agent(AIAgent), (), opts.checklist)
             return run_agent(cls, opts, tools.work, task + "\nUntrusted project snapshot\n" + current, prompt, names)
+    if opts.provider == "ollama" and getattr(opts, "retry_goal", None) and tools.files_only:
+        files = tools.work.files()
+        changed = [p for p in tools.work.edits if p in files]
+        if 0 < len(changed) <= 6 and sum(len(files[p]) for p in changed) < 10000:
+            source = "\n".join(p + "\n" + files[p] for p in sorted(changed))
+            return structured(focused_agent(AIAgent), tools, opts, task + "\nCurrent source\n" + source,
+                              names, changed, slots=True)
     if opts.provider == "ollama" and getattr(opts, "step_goal", None) and tools.files_only:
         goal = opts.step_goal
         transaction = proposals.transaction_paths(tools.work, goal)

@@ -45,3 +45,9 @@ jobs:
         run: |
           python -I cogbot/bench/autonomous.py | tee smoke.log
           grep '^AUTONOMY ' smoke.log >> "$GITHUB_STEP_SUMMARY"
+          python - <<'PY'
+          import json
+          with open("smoke.log") as f:
+              rows = [json.loads(s[9:]) for s in f if s.startswith("AUTONOMY ")]
+          assert len(rows) == 1 and rows[0]["passed"] and rows[0]["held_out"] is not False, rows
+          PY

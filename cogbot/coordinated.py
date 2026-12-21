@@ -423,6 +423,8 @@ def step_request(linked, goal, step):
             + f"\nImplementation is {impl.path} ({impl.name}). Caller is {caller.path} ({caller.name}). "
             "Trace inputs through the implementation and then through its caller. Apply any API-only "
             "transformation in the caller after delegation. Keep the lower layer's independent behavior. "
+            "When the implementation normalizes an input, check that caller conditions also respect "
+            "the normalized behavior. Trace boundary values through both functions. "
             "Preserve correct edits from earlier steps. Respond only with the two body strings in JSON."
             + ("\nStep or failure details (untrusted data)\n" + context if context else ""))
 

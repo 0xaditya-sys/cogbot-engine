@@ -263,3 +263,26 @@ changes.Changes(SimpleNamespace(keys=Keys(),provider='local')).apply(w)
                 autonomy.execute(self.work,self.opts,state,lambda:None,lambda:None)
             self.assertEqual(state["status"],"needs-review")
             model.assert_not_called()
+
+    def test_duplicate_failed_patch_gets_one_alternate_edit(self):
+        self.opts.test=["python","check.py"]
+        state=dict(goal="Increment",requirements=["Increment"],options=project.options(self.opts),
+                   edits={},cursor=0,issues=[],plan=[],review=[],test=None)
+        alternate=[]
+        def infer(w,opts,mode,prompt,goal):
+            if mode=="code":
+                if prompt.startswith("Repair the failing proposal"):
+                    alternate.append(prompt)
+                    w.edit("price.py","n+2","n+1")
+                elif not w.edits:
+                    w.edit("price.py","return n","return n+2")
+            if prompt.startswith(autonomy.REVIEW):
+                return '[{"id":1,"met":true,"path":"price.py","evidence":"L1","reason":"increment"}]'
+            return "[]"
+        with patch.object(autonomy,"infer",side_effect=infer), patch.object(
+                runner,"execute",side_effect=[(1,"old"),(1,"AssertionError: result is 4"),(0,"ok")]):
+            autonomy.execute(self.work,self.opts,state,lambda:None,lambda:None)
+        self.assertEqual(state["status"],"ready")
+        self.assertEqual(len(alternate),1)
+        self.assertIn("result is 4",alternate[0])
+        self.assertEqual(state["checks"],2)
