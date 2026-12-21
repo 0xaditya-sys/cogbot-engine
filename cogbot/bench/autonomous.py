@@ -72,6 +72,11 @@ def evaluate():
         project = Path(folder)
         for name, source in SOURCES.items():
             (project / name).write_text(source)
+        def git(*args):
+            return subprocess.check_output(["git", "-C", project, *args], text=True).strip()
+        git("init", "-q", "-b", "main")
+        git("add", ".")
+        git("-c", "user.email=ci@example.invalid", "-c", "user.name=Test", "commit", "-qm", "Fixture")
         opts = SimpleNamespace(repo=project, include_untracked=False, runtime="hermes", mode="code",
                                provider="ollama", model="cogbench", port=11434, steps=7, access="files",
                                test=["python", "-B", "-c", CHECK], keys=Keys(), no_save=False)
@@ -88,7 +93,10 @@ def evaluate():
         with patch.object(runner, "authorize", side_effect=approve):
             chat.handle("/auto " + GOAL)
         state = jobs.load(next(jobs.directory(chat.work).glob("*.json")))
-        assert initial == {p.name: p.read_text() for p in project.iterdir()}
+        assert initial == {p.name: p.read_text() for p in project.iterdir() if p.is_file()}
+        assert git("status", "--porcelain") == ""
+        assert state["isolation"] == "detached worktree"
+        assert git("worktree", "list", "--porcelain").count("worktree ") == 1
         assert state["edits"] == chat.work.edits
         code, _ = runner.execute(chat.work, opts.test, approved=True)
         assert state["test"] == code or (not chat.work.edits and state["test"] is None)

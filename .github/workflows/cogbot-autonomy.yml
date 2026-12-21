@@ -1,7 +1,7 @@
 name: Cogbot autonomous smoke
 on:
   push:
-    branches: [cogbot-v0.13]
+    branches: [cogbot-v0.15, cogbot-v0.13]
     paths: [".github/workflows/cogbot-autonomy.yml"]
   workflow_dispatch:
 permissions:

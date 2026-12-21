@@ -59,11 +59,26 @@ def mismatches(path, source, modules, lost):
                     removed.update(prefix + "." + symbol for symbol in lost.get(name, ()))
                     for symbol, sig in modules[name].items():
                         bindings[prefix + "." + symbol] = sig
+        elif isinstance(node, ast.ImportFrom) and not node.module:
+            # from . import pricing as p  ->  p.total(...)
+            base = next(imports(path, ast.unparse(node)), "")
+            for alias in node.names:
+                origin = posixpath.join(base, alias.name)
+                prefix = alias.asname or alias.name
+                removed.update(prefix + "." + symbol for symbol in lost.get(origin, ()))
+                for symbol, sig in modules.get(origin, {}).items():
+                    bindings[prefix + "." + symbol] = sig
         elif isinstance(node, ast.ImportFrom) and node.module:
             name = next(imports(path, ast.unparse(node)), None)
-            if name not in modules:
-                continue
             for alias in node.names:
+                origin = posixpath.join(name or "", alias.name)
+                prefix = alias.asname or alias.name
+                if origin in modules and alias.name not in modules.get(name, {}):
+                    removed.update(prefix + "." + symbol for symbol in lost.get(origin, ()))
+                    for symbol, sig in modules[origin].items():
+                        bindings[prefix + "." + symbol] = sig
+                if name not in modules:
+                    continue
                 if alias.name not in modules[name]:
                     if alias.name in lost.get(name, set()):
                         yield f"{path} imports missing {name}.{alias.name}"
@@ -210,4 +225,79 @@ def dangling_calls(work):
 
 def findings(work):
     from .semantics import changed_calls
-    return broken(work) + dangling_calls(work) + changed_calls(work)
+    return broken(work) + dangling_calls(work) + changed_calls(work) + missing_exports(work)
+
+
+def module_exports(source):
+    """Recognize statically declared ES exports, skipping dynamic or wildcard providers."""
+    import re
+    if re.search(r"(?m)^\s*export\s+\*|module\.exports|/\*|`", source):
+        return None
+    names = set(re.findall(
+        r"(?m)^[ \t]*export\s+(?:declare\s+)?(?:async\s+)?"
+        r"(?:function|class|const|let|var|type|interface|enum)\s+([\w$]+)", source))
+    for group in re.findall(r"(?m)^\s*export\s+(?:type\s+)?\{([^{}]+)\}", source):
+        names.update(item.split()[-1] for item in group.split(",") if item.strip())
+    return names
+
+
+def missing_exports(work):
+    """Report existing ES imports that lose a named export, including aliased imports."""
+    import re
+    from .dependencies import JS
+    changed = [p for p in work.edits if p.endswith(JS) and p in work.base]
+    if not changed:
+        return []
+    deps = work.index().dependencies()
+    files = work.files()
+    errors = []
+    for path in sorted(changed):
+        before, after = module_exports(work.base[path]), module_exports(files[path])
+        if not before or after is None or not before - after:
+            continue
+        stem = posixpath.splitext(path)[0]
+        aliases = {path, stem, stem.removesuffix("/index"), stem+".js"}
+        for caller in sorted(deps.reverse.get(path, ())):
+            for group, spec in re.findall(
+                    r"""(?m)^\s*(?:import|export)\s+(?:type\s+)?\{([^{}]+)\}\s+from\s*['"](\.[^'"]+)['"]""",
+                    files[caller]):
+                origin = posixpath.normpath(posixpath.join(posixpath.dirname(caller), spec))
+                if origin not in aliases:
+                    continue
+                for item in group.split(","):
+                    name = item.strip().removeprefix("type ").split(" ")[0]
+                    if name in before - after:
+                        errors.append(f"{caller} imports missing {name} from {path}")
+                        if len(errors) >= 12:
+                            return errors
+    return errors
+
+
+def validate_snapshot(work, opts):
+    """Protect unchanged callers, imports and tests while a proposal awaits approval."""
+    from .workspace import Workspace
+    from .dependencies import test_path
+    if not work.edits:
+        return
+    current = Workspace(work.root, getattr(opts, "include_untracked", False), previous=work)
+    unrelated = {p for p in current.base.keys() | work.base.keys()
+                 if p not in work.edits and current.base.get(p) != work.base.get(p)}
+    if not unrelated:
+        return
+    # Check both graphs. A newly added caller does not occur in the original.
+    for snapshot in (work, current):
+        graph = snapshot.index().dependencies()
+        related = set(work.edits)
+        for edges in (graph.forward, graph.reverse):
+            pending = list(work.edits)
+            seen = set(pending)
+            while pending:
+                for name in edges.get(pending.pop(), ()):
+                    if name not in seen:
+                        seen.add(name)
+                        pending.append(name)
+            related.update(seen)
+        stale = sorted(p for p in unrelated if p in related or test_path(p))
+        if stale:
+            raise ValueError("A dependency, caller or test changed. Refresh before applying: " +
+                             ", ".join(stale[:6]))

@@ -102,6 +102,8 @@ class Changes:
         return key, record
 
     def apply(self, work):
+        from .contracts import validate_snapshot
+        validate_snapshot(work, self.opts)
         key = self.save(work)
         try:
             return work.apply()

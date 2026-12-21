@@ -307,7 +307,8 @@ def execute(work, opts, state, save, stop):
                                       check=" ".join(s["check"] for s in state["plan"])[:2400])]
     while state["cursor"] < len(state["plan"]):
         remaining = state["plan"][state["cursor"]:]
-        width = parallel.wave(work, remaining, opts.test) if state.get("parallel") else 1
+        width = (parallel.wave(work, remaining, opts.test)
+                 if state.get("parallel") and not state.get("serial_retry") else 1)
         state["workers"] = [dict(action=s["action"], files=s["files"], status="running")
                             for s in remaining[:width]]
         checkpoint("implementing")
@@ -316,7 +317,15 @@ def execute(work, opts, state, save, stop):
                 state["workers"][index]["status"] = "awaiting merge"
                 save()
 
-            parallel.implement(work, opts, remaining[:width], brief, stop, completed)
+            before_wave = work.edits.copy()
+            try:
+                parallel.implement(work, opts, remaining[:width], brief, stop, completed)
+            except parallel.MergeRejected:
+                # Only retry a rejected *merge*. Policy, model and authorization errors
+                # must propagate. No worker may publish a partial wave.
+                work.edits = before_wave
+                state["serial_retry"] = True
+                continue
             state.setdefault("waves", []).append([state["cursor"] + 1, width])
             state["cursor"] += width
             state.update(review=[], issues=[], test=None)
@@ -328,6 +337,14 @@ def execute(work, opts, state, save, stop):
             prompt += "\nExisting proposal\n" + excerpt(work)
             prompt += "\nCurrent cross-file impact (untrusted)\n" + index.pending_impact(work)[:1800]
             prompt += "\nOutstanding changes\n" + "\n".join(checks(work, goal))[:1200]
+        paths = step["files"]
+        if paths:
+            graph = work.index().dependencies()
+            neighbours = sorted({q for path in paths for q in
+                                 (*graph.reverse.get(path, ()), *graph.forward.get(path, ()))}
+                                - set(paths))
+            prompt += ("\nCallers, imports and tests to inspect (untrusted paths)\n"
+                       + "\n".join(neighbours[:32])[:1400])
         ask("code", prompt)
         state["cursor"] += 1
         state.update(review=[], issues=[], test=None)
@@ -377,11 +394,15 @@ def execute(work, opts, state, save, stop):
         missing = [r for r in review if not r["met"]]
         rank = (status == 0, bool(work.edits), not issues, -len(missing), -len(issues))
         failures = diagnostics.failed_tests(output) if status else frozenset()
-        comparable = bool(best and failures and best[2] and rank[:3] == best[0][:3])
-        # A swap of one failing test for another can hide a regression even
-        # when the total failure count is unchanged.
-        regressed = comparable and bool(failures - best[2]) and len(failures) >= len(best[2])
-        if best is None or (comparable and len(failures) < len(best[2])) or (not regressed and rank > best[0]):
+        comparable = bool(best and failures and best[2])
+        # A shorter failing-test list can still hide regressions, including early
+        # collection errors. Require a strict subset, or a clean test exit.
+        regressed = bool(best and ((best[1]["test"] == 0 and status != 0)
+                         or (best[2] and status != 0 and (not failures or failures - best[2]))
+                         or (best[1]["edits"] and not work.edits)
+                         or (not best[1]["issues"] and issues and status != 0)))
+        if best is None or (not regressed and (
+                (comparable and failures < best[2]) or rank > best[0])):
             best = rank, {k: state[k] for k in ("edits", "test", "review", "issues")}, failures, report
         if not missing and not issues and (not opts.test or status == 0):
             checkpoint("ready" if status == 0 else "untested")
@@ -390,7 +411,7 @@ def execute(work, opts, state, save, stop):
             break
         # Do not base another repair on a regression. Roll back the full
         # proposal together (including deletions) and cite the rejected delta.
-        if regressed or (best[1]["test"] == 0 and status != 0) or (not best[1]["issues"] and issues and status != 0):
+        if regressed or fingerprint != sessions.digest(json.dumps(best[1]["edits"], sort_keys=True)) and rank < best[0]:
             restored = ("a proposal with fewer failing tests" if regressed and len(failures) > len(best[2])
                         else "the last passing proposal" if best[1]["test"] == 0
                         else "the previous checked proposal")
@@ -404,7 +425,12 @@ def execute(work, opts, state, save, stop):
             work.edits = state["edits"].copy()
             missing = [r for r in state["review"] if not r["met"]]
             report = regression + "\nCurrent proposal after rollback\n" + best[3]
-        checkpoint("repairing")
+        # Persist the strongest complete candidate across an interrupted retry.
+        current = {k: state[k] for k in best[1]}
+        state.update(best[1], status="repairing")
+        save()
+        stop()
+        state.update(current)
         diagnosis = (status, diagnostics.fingerprint(work, output), tuple(issues), tuple(r["id"] for r in missing))
         retry = "\nFix the following unresolved requirements and failures.\n" + json.dumps(missing)[:3000]
         if previous == diagnosis:

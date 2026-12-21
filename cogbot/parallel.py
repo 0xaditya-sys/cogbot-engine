@@ -2,13 +2,17 @@
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from copy import copy
 import json
-import threading
+
 
 from . import contracts, engine, runner, sessions
-from .index import RepoIndex
+from .isolation import isolated
 from .tools import Tools
 
 MAX_WORKERS = 3
+
+
+class MergeRejected(ValueError):
+    """An incomplete or incompatible wave may be retried serially."""
 
 
 def closure(graph, paths):
@@ -47,8 +51,11 @@ def wave(work, steps, command):
 
 def editor(work, opts, step, context):
     """Use the provider's file-tool loop without sharing a process-global Hermes registry."""
-    child = copy(work)
-    child.lock, child._index, child.edits = threading.RLock(), RepoIndex(), work.edits.copy()
+    with isolated(work) as child:
+        return edit_in_tree(child, work, opts, step, context)
+
+
+def edit_in_tree(child, work, opts, step, context):
     local = copy(opts)
     local.mode, local.history, local.emit = "code", [], None
     local.steps, local.access, local.repairing = min(opts.steps, 12), "files", True
@@ -84,7 +91,7 @@ def implement(work, opts, steps, context, stop, progress=None):
     edits, paths = [], set()
     for step, result in zip(steps, results):
         if not result or not result.keys() <= set(step["files"]) or paths & result.keys():
-            raise ValueError("Empty or conflicting parallel proposal. No worker edits merged.")
+            raise MergeRejected("Empty or conflicting parallel proposal. No worker edits merged.")
         for path, value in result.items():
             if not isinstance(value, str) or runner.protected(path, opts.test or ()):
                 raise ValueError("Invalid worker proposal.")
@@ -103,7 +110,7 @@ def implement(work, opts, steps, context, stop, progress=None):
                 raise ValueError(response["error"])
             problems = set(contracts.findings(work)) - previous
             if problems:
-                raise ValueError(sorted(problems)[0])
+                raise MergeRejected(sorted(problems)[0])
             if sessions.sensitive(work.edits, opts):
                 raise ValueError("Sensitive merged proposal blocked.")
             stop()

@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 from . import autonomy, changes, runner, sessions, ui
 from .credentials import Keys
+from .isolation import isolated
 from .focus import check_python
 from .providers import PROVIDERS
 from .syntax import check_syntax
@@ -122,6 +123,10 @@ def describe(state, brief=False):
     if brief:
         return line + "  " + " ".join(state["goal"].split())[:64]
     rows = [line, state["goal"], f"Verification rounds  {state.get('checks', 0)}"]
+    if state.get("isolation"):
+        rows.append("Isolation  " + state["isolation"])
+    if state.get("serial_retry"):
+        rows.append("Parallel merge rejected. Retried in dependency order.")
     if state.get("parallel"):
         rows.append(f"Parallel groups merged  {state.get('waves', [])}")
     for item in state.get("rounds", []):
@@ -156,17 +161,17 @@ def run(work, opts, target, state):
         if cancel.exists() or time.monotonic() - start > 7200:
             raise KeyboardInterrupt
 
-    passing = None
+    reviewed = None
 
     def persist():
-        nonlocal passing
-        # Checkpoint one complete proposal. During speculative repairs prefer
-        # the last reviewed pass until a replacement has itself been reviewed.
+        nonlocal reviewed
+        # Do not replace a verified checkpoint with an unreviewed repair, even
+        # when the best proposal so far still has unresolved test failures.
         record = state
-        if state["status"] == "repairing" and state["test"] == 0:
-            passing = {key: state[key] for key in ("edits", "issues", "test", "review")}
-        if passing and state["status"] in {"checking", "reviewing"}:
-            record = dict(state, **passing)
+        if state["status"] == "repairing":
+            reviewed = {k: state[k] for k in ("edits", "issues", "test", "review")}
+        if reviewed and state["status"] in {"checking", "reviewing"}:
+            record = dict(state, **reviewed)
         if record["status"] != "implementing":
             record.pop("workers", None)
         if hasattr(opts, "usage"):
@@ -177,7 +182,9 @@ def run(work, opts, target, state):
     restore(work, opts, state)
     try:
         state.pop("error", None)
-        autonomy.execute(work, opts, state, persist, stop)
+        with isolated(work) as task:
+            state["isolation"] = "detached worktree" if task.root != work.root else "snapshot"
+            autonomy.execute(task, opts, state, persist, stop)
     except (Exception, KeyboardInterrupt) as exc:
         # Resume from the last complete turn. Never serialize errors containing prompts or keys.
         last = load(target)
@@ -310,7 +317,7 @@ def handle(session, cmd, arg, *, detached=False):
         concurrency = ("Up to three concurrent file editors using the portable provider loop. "
                        if state.get("parallel") else "")
         details = runner.describe(work, opts.test) if opts.test else "No test command configured."
-        runner.authorize(f"{concurrency}{details}\n{opts.provider} / {opts.model} · up to 14 model turns of "
+        runner.authorize(f"{concurrency}{details}\n{opts.provider} / {opts.model} · up to 21 model turns of "
                          f"{min(opts.steps,12)} steps and up to 4 Docker runs. Model usage may cost money. "
                          "Selected source and test feedback go to this model. No automatic apply.", "auto")
     if fresh:
@@ -319,11 +326,13 @@ def handle(session, cmd, arg, *, detached=False):
     if cmd == "/background" or (cmd == "/continue" and detached):
         if not fresh:
             with exclusive(target):
-                if state != load(target) or state["status"] not in FINISHED:
+                # Holding the OS lock proves no active worker owns this checkpoint.
+                # Changing its nonce invalidates a delayed queued worker's input.
+                if state != load(target):
                     raise ValueError("Task changed or is already running.")
                 restore(work, opts, state)
                 target.with_suffix(".cancel").unlink(missing_ok=True)
-                state["status"] = "queued"
+                state.update(status="queued", attempt=secrets.token_hex(8))
                 save(target, state, opts)
         try:
             launch(work, opts, target)
