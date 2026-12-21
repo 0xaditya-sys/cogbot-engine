@@ -39,6 +39,26 @@ const assert = require("node:assert/strict");
     await page.waitForFunction(async()=> (await window.cogbotDesktop.recent()).pointer);
     await page.keyboard.press("Escape");
     assert.equal(await page.locator("#send").evaluate(el=>getComputedStyle(el).cursor),"pointer");
+    const server=require("node:http").createServer((req,res)=>{
+      res.setHeader("Content-Type","text/html");
+      res.end("<title>Testing</title><h1>Local preview</h1><script>console.error('sample error')</script>");
+    });
+    await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
+    try {
+      await page.locator("[data-tab=preview]").click();
+      await page.locator("#address").fill("http://127.0.0.1:"+server.address().port);
+      await page.locator("[data-act=loadPreview]").click();
+      await page.locator("#previewStatus").filter({hasText:"HTTP 200"}).waitFor();
+      const preview=await desktop.evaluate(async({webContents})=>{
+        const wc=webContents.getAllWebContents().find(c=>c.getTitle()==="Testing");
+        return wc.executeJavaScript("[document.body.innerText,typeof window.cogbotDesktop,typeof require]");
+      });
+      assert.deepEqual(preview,["Local preview","undefined","undefined"]);
+      await page.locator("#address").fill("https://example.invalid");
+      await page.locator("[data-act=loadPreview]").click();
+      await page.locator("#previewStatus").filter({hasText:"local HTTP"}).waitFor();
+      await page.locator("[data-tab=preview]").click();
+    } finally { server.close(); }
     await page.keyboard.press("Control+p");
     await page.locator("#filter").fill("sample");
     await page.keyboard.press("Enter");
@@ -50,6 +70,14 @@ const assert = require("node:assert/strict");
     assert.equal(fs.readFileSync(path.join(folder,"sample.py"),"utf8"),"print('hello')\n");
     await page.locator("header [data-tab=changes]").click();
     await page.locator(".fileDiff").waitFor();
+    await page.locator(".fileDiff .plus").first().click();
+    await page.locator("#feedback").fill("Keep the existing output format.");
+    await page.locator("[data-act=saveNote]").click();
+    await page.locator(".reviewNote").waitFor();
+    await page.locator("[data-act=tests]").click();
+    await page.locator("#testCommand").fill("python -m unittest discover");
+    await page.locator("[data-act=saveTests]").click();
+    await page.locator("[data-act=verify]").waitFor();
     await page.screenshot({animations:"disabled",path:"captures/windows-review.png"});
     await page.locator("[data-act=discard]").click();
     await page.locator("[data-act=confirm]").click();

@@ -1,5 +1,5 @@
 "use strict";
-const {app, BrowserWindow, Menu, dialog, ipcMain, shell} = require("electron");
+const {app, BrowserWindow, WebContentsView, Menu, dialog, ipcMain, shell} = require("electron");
 const {spawn} = require("node:child_process");
 const {createInterface} = require("node:readline");
 const {once} = require("node:events");
@@ -108,6 +108,7 @@ async function open(folder, attachedURL) {
     const id=wc.id;
     const origin=new URL(engine.url).origin;
     windows.set(id,{win,folder,origin});
+    win.on("closed",()=>closePreview(windows.get(id)));
     win.on("closed",()=>{windows.delete(id);dispose(child);});
     child?.once("exit",()=>{
       if (!win.isDestroyed()) {
@@ -184,6 +185,71 @@ handle("appearance:zoom",({win},step)=>{
 handle("appearance:pointer",(_,enabled)=>{prefs.pointer=enabled===true;remember();});
 handle("window:fullscreen",({win})=>win.setFullScreen(!win.isFullScreen()));
 handle("window:close",({win})=>win.close());
+
+// A dev server gets its own sandbox, cookie jar and page with no preload.
+function closePreview(ctx) {
+  const view=ctx.preview;
+  if (!view) return;
+  ctx.preview=null;
+  if (!ctx.win.isDestroyed()) ctx.win.contentView.removeChildView(view);
+  if (!view.webContents.isDestroyed()) view.webContents.close({waitForBeforeUnload:false});
+}
+function positionPreview(ctx,rect) {
+  const view=ctx.preview;
+  if (!view) return;
+  if (!rect) return view.setVisible(false);
+  const factor=ctx.win.webContents.getZoomFactor();
+  const [width,height]=ctx.win.getContentSize();
+  const [x,y,w,h]=rect.map(v=>Math.round(v*factor));
+  if (![x,y,w,h].every(Number.isFinite)||y<60||x<0||h<1||w<1||x>=width||y>=height)
+    return view.setVisible(false);
+  view.setBounds({x,y,width:Math.min(w,width-x),height:Math.min(h,height-y)});
+  view.setVisible(true);
+}
+handle("preview:bounds",positionPreview);
+handle("preview:close",closePreview);
+handle("preview:status",ctx=>ctx.metrics);
+handle("preview:open",async(ctx,address,rect)=>{
+  const url=new URL(address);
+  if (url.protocol!=="http:" || !["localhost","127.0.0.1","[::1]"].includes(url.hostname)
+      || url.username || url.password || Number(url.port)<1024 ||
+      [...windows.values()].some(w=>new URL(w.origin).port===url.port))
+    throw Error("Enter a local HTTP dev server address with a port above 1023.");
+  closePreview(ctx);
+  const view=new WebContentsView({webPreferences:{
+    partition:"preview-"+crypto.randomUUID(),sandbox:true,contextIsolation:true,nodeIntegration:false,
+    webSecurity:true,webviewTag:false,disableDialogs:true
+  }});
+  ctx.preview=view;
+  ctx.metrics={errors:0,failed:0,status:0};
+  const metrics=ctx.metrics, wc=view.webContents;
+  wc.setWindowOpenHandler(()=>({action:"deny"}));
+  wc.session.setPermissionRequestHandler((_w,_p,cb)=>cb(false));
+  wc.session.setPermissionCheckHandler(()=>false);
+  wc.session.on("will-download",event=>event.preventDefault());
+  wc.session.webRequest.onBeforeRequest((details,callback)=>{
+    const target=new URL(details.url);
+    const local=target.origin===url.origin || (target.protocol==="ws:"&&target.host===url.host);
+    callback({cancel:!local});
+  });
+  wc.session.webRequest.onCompleted(d=>{
+    if (d.resourceType==="mainFrame") metrics.status=d.statusCode;
+    if (d.statusCode>=400) metrics.failed++;
+  });
+  wc.session.webRequest.onErrorOccurred(()=>metrics.failed++);
+  wc.on("console-message",(event,level)=>{
+    if (event.level==="error"||level===3||level==="error") metrics.errors++;
+  });
+  ctx.win.contentView.addChildView(view);
+  positionPreview(ctx,rect);
+  try {
+    await wc.loadURL(url.href);
+    return metrics;
+  } catch {
+    if (ctx.preview===view) closePreview(ctx);
+    throw Error("Preview unavailable. Check that your local server is running.");
+  }
+});
 
 app.setName("Cogbot");
 if (win32) app.setAppUserModelId("com.cogbot.desktop");

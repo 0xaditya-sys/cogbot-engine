@@ -48,6 +48,7 @@
     <button data-act="openMenu" id="openMenu" data-i="folder" aria-haspopup="true">Open</button>
     <button data-tab="github" id="commitMenu" data-i="commit" title="Commit and branch options">Commit</button>
     <div class="divider"></div>
+    <button class="desktopOnly" data-tab="preview" data-i="globe" title="Browser preview"></button>
     <button data-tab="files" data-i="files" title="Files"></button>
     <button data-act="terminal" data-i="terminal" title="Terminal (Ctrl + backtick)"></button>
     <button data-tab="changes" data-i="split" title="Review changes"><span id="count"></span></button>
@@ -87,7 +88,7 @@
     </section>
   </div>
   <section id="term" hidden>
-    <div class="row"><b>Terminal</b><small id="scope"></small><span class="grow"></span><button data-act="clear" data-i="trash" title="Clear output"></button><button data-act="terminal" data-i="close" title="Close terminal"></button></div>
+    <div class="row"><b>Terminal</b><small id="scope"></small><span class="grow"></span><button id="shellToggle" data-act="shellToggle" class="outline">Start shell</button><button data-act="clear" data-i="trash" title="Clear output"></button><button data-act="terminal" data-i="close" title="Close terminal"></button></div>
     <pre id="log"></pre>
     <label><span>❯</span><input id="command" placeholder="Enter a command" autocomplete="off" spellcheck="false" aria-label="Terminal command"></label>
   </section>

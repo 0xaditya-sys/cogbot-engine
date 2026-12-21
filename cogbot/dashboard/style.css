@@ -177,3 +177,16 @@ dialog label.row{display:flex}
 @container(max-width:390px){#permissions{font-size:0!important;gap:0!important}#contextBar #branch{max-width:52%}}
 @media(max-height:600px){.empty #center{padding-bottom:10px}#hero{display:none}#prompt{min-height:35px}.empty:has(#menu:not([hidden])){justify-content:end}.section{margin-top:8px}aside{overflow:auto}#recent{flex-shrink:0}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+#content:has(#previewFrame){display:flex;flex-direction:column;overflow:hidden;padding:12px}
+#previewFrame{flex:1;min-height:0}
+#previewStatus{overflow-wrap:anywhere}
+#address{flex:1}
+#shellToggle{font-size:12px;padding:3px 9px;white-space:nowrap}
+#scope{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tests{margin:12px 0;gap:6px}
+.tests button{font-size:12px;padding:4px 9px}
+.fileDiff [data-act=note]:hover{background:#315680}
+.fileDiff .reviewNote{color:#dbebff;background:#213043;padding:10px;font:13px/1.5 system-ui}
+#feedback{background:#151515;border:1px solid #414141;width:100%;border-radius:9px;resize:vertical;padding:10px}
+#ci p{font-size:13px;margin-top:10px;color:var(--soft)}
+@media(max-width:850px){.windows #openMenu{display:none}}

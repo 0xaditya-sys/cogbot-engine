@@ -3,6 +3,7 @@ const $ = id => document.getElementById(id);
 const esc = value => String(value ?? "").replace(/[&<>"']/g, ch =>
   ({"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"})[ch]);
 const icons = {
+  globe:"M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2q-8 10 0 20 8-10 0-20",
   forward:"M4 12h16m-7-7 7 7-7 7",
   check:"m4 12 5 5 11-11", thread:"M20 15a3 3 0 0 1-3 3H9l-5 4V6a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3z",
   compose:"M12 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-6M18 3a2 2 0 0 1 3 3l-10 10-4 1 1-4z",
@@ -196,6 +197,8 @@ async function poll() {
   try {
     const snapshot=await api("live");
     connected(true);
+    shellState(snapshot.shell);
+    if (previewActive) desktop.metrics().then(previewMetrics).catch(error);
     const json=JSON.stringify(snapshot.tasks);
     if (json!==lastTasks) {
       tasks=snapshot.tasks;
@@ -226,7 +229,7 @@ async function poll() {
   finally {
     polling=false;
     clearTimeout(pollTimer);
-    pollTimer=setTimeout(poll,busy ? 260 : tasks.some(t=>!t.finished) ? 950 : 4000);
+    pollTimer=setTimeout(poll,busy || shellActive ? 260 : tasks.some(t=>!t.finished) ? 950 : 4000);
   }
 }
 async function answer(allow) {
@@ -257,7 +260,8 @@ function render() {
     '<div class="hint">'+(state.private?"Saving disabled":"No chats yet")+'</div>';
   $("model").innerHTML="<span>"+esc(state.model||"Select model")+"</span>"+icon("down");
   $("model").title=state.provider+" / "+(state.model||"Choose a model");
-  $("scope").textContent=(state.sandbox==="docker"?"Docker · "+state.image:"Host permissions")+" · Temporary copy per command";
+  $("shellToggle").hidden=state.sandbox!=="docker";
+  if (!shellActive) $("scope").textContent=(state.sandbox==="docker"?"Docker · "+state.image:"Host permissions")+" · Temporary copy per command";
   setMode(mode);
   messages();
   if (tab==="changes") changes();
@@ -377,14 +381,19 @@ function openTab(name) {
   if (mobile.matches) collapse(true);
   if (tab===name && name==="files") return;
   if (busy && name==="files") return toast("Wait for the current action to finish.");
+  if (tab==="preview") {
+    previewActive=false;
+    sizeWatcher.disconnect();
+    desktop.stopPreview().catch(error);
+  }
   navigate(name);
   tab=name;
   $("pane").hidden=!tab;
   document.querySelectorAll("[data-tab]").forEach(b=>b.classList.toggle("active",b.dataset.tab===tab));
   if (!tab) return $("prompt").focus();
-  $("title").textContent=({files:"Project files",agents:"Agents",changes:"Review changes",github:"GitHub",usage:"Usage"})[tab];
+  $("title").textContent=({preview:"Browser preview",files:"Project files",agents:"Agents",changes:"Review changes",github:"GitHub",usage:"Usage"})[tab];
   $("content").innerHTML="";
-  ({files,agents,changes,github,usage})[tab]();
+  ({files,agents,changes,github,usage,preview})[tab]();
 }
 function files() {
   $("content").innerHTML='<div class="row"><input id="find" placeholder="Search files" aria-label="Search files">'+
@@ -469,30 +478,108 @@ async function stage() {
     await read(current);
   } finally { el.readOnly=false; }
 }
+let shellActive=false;
+function shellState(shell) {
+  if (shell) {
+    if ($("log").textContent!==shell.output) {
+      $("log").textContent=shell.output;
+      $("log").scrollTop=$("log").scrollHeight;
+    }
+    $("scope").textContent=shell.running?"Isolated shell · snapshot at start":"Shell stopped";
+    $("shellToggle").textContent="End shell";
+  } else if (shellActive) {
+    $("log").textContent="";
+    $("scope").textContent="Temporary copy per command";
+    $("shellToggle").textContent="Start shell";
+  }
+  shellActive=!!shell;
+}
+function testOptions() {
+  modal("Project tests",'<p>Use an installed Docker image with sh and tar. Each verification runs on the combined proposal in a fresh, offline container.</p>'+
+    '<label for="testImage">Linux image</label><input id="testImage" value="'+esc(state.image)+'">'+
+    '<label for="testCommand">Test command</label><input id="testCommand" placeholder="python -m unittest discover" value="'+esc(state.test)+'">'+
+    '<p>Use &amp;&amp; to chain checks. Leave blank to clear. This configuration lasts for this window. Reuse the same settings to continue a task.</p>',
+    button("saveTests","Save tests","primary"));
+}
+function testActions() {
+  if (state.sandbox!=="docker") return "";
+  const result=state.verification;
+  return '<div class="row wrap tests">'+button("tests",state.test?"Test settings":"Configure tests")+
+    (state.test?button("verify","Run tests")+button("repair","Repair and retest"):"")+'</div>'+
+    (result?'<details class="box" '+(result.passed?"":"open")+'><summary class="'+(result.passed?"pass":"danger")+'">'+
+      (result.passed?"Passed on this snapshot":"Checks need attention")+'</summary><pre>'+esc(result.output)+'</pre></details>':"");
+}
+function reviewLine(id) {
+  const [f,i]=id.split(":").map(Number), file=state.diff[f];
+  const note=state.comments.find(n=>n.path===file.path&&n.line===i);
+  modal("Review "+file.path,'<pre>'+esc(file.lines[i])+'</pre><label for="feedback">Comment</label>'+
+    '<textarea id="feedback" maxlength="1500" rows="4" placeholder="What should change?">'+esc(note?.text)+'</textarea>'+
+    '<p>Notes stay in this window until you send them or change the file. Clear a note to remove it.</p>',
+    button("saveNote","Save comment","primary",'data-id="'+id+'"'));
+  $("feedback").focus();
+}
+let previewURL="http://localhost:3000", previewActive=false;
+function previewRect() {
+  const frame=$("previewFrame");
+  if (!frame||$("dialog").open||$("approval").open||mobile.matches&&!document.body.classList.contains("collapsed")) return null;
+  const {x,y,width,height}=frame.getBoundingClientRect();
+  return [x,y,width,height];
+}
+function layoutPreview() {
+  if (previewActive) desktop.bounds(previewRect()).catch(error);
+}
+const sizeWatcher=new ResizeObserver(layoutPreview);
+for (const el of [$("dialog"),$("approval"),document.body])
+  new MutationObserver(layoutPreview).observe(el,{attributes:true,attributeFilter:["open","class"]});
+function preview() {
+  $("content").innerHTML='<div class="row"><input id="address" aria-label="Local preview URL" value="'+esc(previewURL)+'">'+
+    button("loadPreview","Open preview","primary")+'</div><div id="previewStatus" class="hint">Start your local dev server, then enter its HTTP address.</div><div id="previewFrame"></div>';
+  $("address").onkeydown=e=>{if (e.key==="Enter") action("loadPreview").catch(error);};
+  sizeWatcher.observe($("previewFrame"));
+}
+function previewMetrics(info) {
+  if ($("previewStatus")&&info)
+    $("previewStatus").textContent="HTTP "+info.status+" · "+info.errors+" console errors · "+info.failed+" failed requests";
+}
+function prPanel(){
+  if (!state.remote) return "";
+  return '<div class="box"><h3>Pull requests</h3><p>Uses GitHub CLI on the published branch. Push your reviewed commit first.</p>'+
+    '<div class="row wrap">'+button("checks","Refresh checks")+button("draft","Create draft")+'</div><div id="ci"></div></div>';
+}
+
 function changes() {
   if (!state.edits.length) {
     $("content").innerHTML='<h3>No proposed changes</h3><p>Stage an edit in Files or ask Cogbot to change your project.</p>'+
-      button("files","Browse files")+button("undo","Undo last apply","");
+      button("files","Browse files")+button("undo","Undo last apply","")+testActions();
     return;
   }
   let html="", add=0, del=0;
-  for (const file of state.diff) {
+  for (const [f,file] of state.diff.entries()) {
     html+='<details class="fileDiff" open><summary>'+esc(file.path)+'</summary><pre>';
-    for (const line of file.lines) {
+    for (const [i,line] of file.lines.entries()) {
       const cls=line.startsWith("+")?"plus":line.startsWith("-")?"minus":line.startsWith("@@")?"hunk":"";
       if (cls==="plus") add++;
       if (cls==="minus") del++;
-      html+='<span class="'+cls+'">'+esc(line.replace(/\n$/,"").replace(/\r$/,""))+'</span>';
+      const changed=cls==="plus"||cls==="minus";
+      const note=state.comments.find(n=>n.path===file.path&&n.line===i);
+      const target=changed?' data-act="note" data-id="'+f+':'+i+'" title="Comment on this line" role="button" tabindex="0"':"";
+      html+='<span class="'+cls+'"'+target+'>'+esc(line.trimEnd())+'</span>';
+      if (note) html+='<span class="reviewNote">'+esc(note.text)+'</span>';
     }
     html+="</pre></details>";
   }
   $("content").innerHTML='<div class="row wrap"><b>'+state.edits.length+(state.edits.length===1?" file":" files")+'</b><span class="pass">+'+add+
     '</span><span class="danger">−'+del+'</span><span class="grow"></span>'+button("discard","Discard","danger")+
-    button("apply","Apply all","primary")+'</div>'+html;
+    button("apply","Apply all","primary")+'</div>'+testActions()+
+    '<p>Select a changed line to comment.</p>'+html+(state.comments.length?button("revise","Send review notes ("+state.comments.length+")","primary"):"");
+  $("content").querySelectorAll("[data-act=note]").forEach(line=>{
+    line.onclick=()=>reviewLine(line.dataset.id);
+    line.onkeydown=e=>{if (e.key==="Enter"||e.key===" ") {e.preventDefault();line.click();}};
+  });
 }
 function agents() {
   const open=new Set(Array.from($("content").querySelectorAll("details[open]"),el=>el.dataset.id));
-  $("content").innerHTML='<div class="row wrap">'+button("auto",icon("auto")+"Auto task")+button("parallel",icon("layers")+"Parallel task")+'</div>'+
+  $("content").innerHTML='<div class="row wrap">'+button("auto",icon("auto")+"Auto task")+button("parallel",icon("layers")+"Parallel task")+'</div>'+testActions()+
     '<p>'+(state.private?"Restart without --no-save to run background tasks.":"Tasks run independently of this chat. Collect a finished proposal to review it.")+'</p>'+
     (tasks.map(t=>{
       const id='data-id="'+esc(t.id)+'"';
@@ -503,7 +590,7 @@ function agents() {
         '<details '+id+(open.has(t.id)?" open":"")+'><summary>Plan and evidence</summary><pre>'+esc(t.detail)+"\n"+esc(t.usage)+'</pre></details>'+
         (t.finished?(t.files?button("collect","Collect changes","primary",id):"")+
           (["paused","cancelled","needs-review"].includes(t.status)?button("continue","Continue","outline",id):""):
-          button("cancel","Cancel task","danger",id))+'</article>';
+          button("cancel","Cancel task","danger",id)+button("continue","Recover stopped worker","",id))+'</article>';
     }).join("")||'<div class="box">No tasks in this project yet.</div>');
 }
 function usage() {
@@ -516,14 +603,14 @@ function usage() {
 async function github() {
   $("content").innerHTML='<div class="row wrap">'+button("issue",icon("issue")+"Import public issue")+
     (state.remote?'<a href="'+esc(state.remote)+'" target="_blank" rel="noopener noreferrer">Open repository ↗</a>':"")+
-    '</div><p>Preview a public GitHub issue before sending it to your model. Branches and commits stay local.</p><div id="git"></div>';
+    '</div><p>Preview a public GitHub issue before sending it to your model. Draft PRs require approval.</p><div id="git"></div>';
   if (!state.git) { $("git").textContent="This folder has no local Git repository."; return; }
   if (busy || dirty) { $("git").innerHTML=button("github","Refresh Git status"); return; }
   try {
     const info=await run("git");
     if (!$("git")) return;
     const compare=state.remote && state.branch ? '<a href="'+esc(state.remote)+'/compare/'+encodeURIComponent(state.branch)+'?expand=1" target="_blank" rel="noopener noreferrer">Compare on GitHub ↗</a>' : "";
-    $("git").innerHTML=compare+'<div class="box"><h3>Working tree</h3><pre>'+esc(info.status)+'</pre></div>'+
+    $("git").innerHTML=compare+prPanel()+'<div class="box"><h3>Working tree</h3><pre>'+esc(info.status)+'</pre></div>'+
       '<label for="branches">Local branches</label><div class="row"><select id="branches">'+
       info.branches.map(b=>'<option '+(state.branch===b?"selected":"")+'>'+esc(b)+'</option>').join("")+'</select>'+
       button("switch","Switch")+'</div><div class="row box"><input id="branchName" aria-label="New branch name" placeholder="New branch">'+button("branch","Create")+
@@ -537,6 +624,13 @@ function issue() {
   $("issue").focus();
 }
 async function command() {
+  if (shellActive) {
+    const text=$("command").value;
+    await api("shellInput",{text});
+    $("command").value="";
+    pollSoon();
+    return;
+  }
   const text=$("command").value.trim();
   if (!text||busy) return;
   const log=$("log");
@@ -569,6 +663,63 @@ async function action(name,id) {
   if (busy && ["read","create","stage","revert","apply","discard","choose"].includes(name))
     return toast("Wait for the current action to finish.");
   switch(name) {
+    case "tests": return testOptions();
+    case "saveTests":
+      await run("configure",{image:$("testImage").value,text:$("testCommand").value});
+      $("dialog").close();
+      toast("Test configuration updated");
+      return;
+    case "verify": case "repair":
+      if (name==="repair"&&!state.model) return settings();
+      await run(name);
+      if (state.edits.length) openTab("changes");
+      return toast(state.verification.passed?"Checks passed":"Review the test report");
+    case "note": return reviewLine(id);
+    case "saveNote": {
+      const [f,i]=id.split(":").map(Number);
+      await run("comment",{path:state.diff[f].path,line:i,text:$("feedback").value});
+      return $("dialog").close();
+    }
+    case "revise":
+      if (!state.model) return settings();
+      await run("revise");
+      return toast("Review the updated proposal");
+    case "shellToggle":
+      await run(shellActive?"shellEnd":"shellStart");
+      shellState((await api("live")).shell);
+      return $("command").focus();
+    case "loadPreview":
+      previewURL=$("address").value.trim();
+      previewActive=true;
+      $("previewStatus").textContent="Connecting…";
+      try {
+        previewMetrics(await desktop.preview(previewURL,previewRect()));
+        layoutPreview();
+      } catch (e) {
+        if ($("previewStatus")) $("previewStatus").textContent=e.message;
+        throw e;
+      }
+      return;
+    case "checks": {
+      const pr=await run("checks");
+      if ($("ci")) $("ci").innerHTML='<p>PR #'+pr.number+' · '+esc(pr.sha.slice(0,8))+'</p>'+
+        (pr.checks.map(c=>'<p>'+esc(c.name)+' · '+esc(c.status)+'</p>').join("")||"<p>No checks reported.</p>")+
+        (pr.checks.some(c=>["FAILURE","TIMED_OUT","ERROR","STARTUP_FAILURE"].includes(c.status))?
+          button("fixCi","Repair failing checks","primary"):"");
+      return;
+    }
+    case "fixCi":
+      if (!state.test) return testOptions();
+      await run("fixCi");
+      return openTab("agents");
+    case "draft":
+      return modal("Draft pull request",'<label for="prTitle">Title</label><input id="prTitle"><label for="prBase">Base branch</label>'+
+        '<input id="prBase" value="main"><p>GitHub will receive this title and your existing branch after confirmation.</p>',button("publishDraft","Review draft","primary"));
+    case "publishDraft": {
+      const text=$("prTitle").value,base=$("prBase").value;
+      $("dialog").close();
+      return toast("Created draft PR #"+await run("draft",{text,base}));
+    }
     case "prev": return move(-1);
     case "next": return move(1);
     case "search": return palette();
