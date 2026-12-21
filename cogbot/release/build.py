@@ -37,7 +37,10 @@ def add(z, name, data):
 bundle = OUT / "cogbot-engine.zip"
 with zipfile.ZipFile(bundle, "w") as archive:
     tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode().split("\0")
-    for name in sorted(tracked):
+    for asset in ("xterm.js", "xterm.css", "xterm-LICENSE.txt"):
+        if (ROOT/"cogbot/dashboard"/asset).exists():
+            tracked.append("cogbot/dashboard/"+asset)
+    for name in sorted(set(tracked)):
         if not name or name.startswith(".") or name.split("/")[0] in EXCLUDE:
             continue
         if name.startswith(("cogbot/tests/", "cogbot/bench/", "cogbot/release/")):

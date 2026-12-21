@@ -23,7 +23,7 @@ const assert = require("node:assert/strict");
     page.on("pageerror",e=>errors.push(e.message));
     await page.locator("#root").filter({hasText:"Atlas"}).waitFor();
     assert.equal(await page.evaluate(()=>typeof require),"undefined");
-    assert.equal(await page.evaluate(()=>window.cogbotDesktop.platform),"win32");
+    assert.equal(await page.evaluate(()=>window.cogbotDesktop.platform),process.platform);
     assert.equal(await desktop.evaluate(({app})=>app.isPackaged),true);
     assert.equal(await desktop.evaluate(({app})=>app.getVersion()),"0.17.0");
     await page.screenshot({animations:"disabled",path:"captures/windows.png"});
@@ -107,7 +107,7 @@ const assert = require("node:assert/strict");
     assert.equal(fs.readFileSync(path.join(folder,"sample.py"),"utf8"),"print('hello')\n");
     assert.ok(!fs.existsSync(path.join(folder,"lib","renamed.py")));
     assert.deepEqual(errors,[]);
-    console.log("The extracted Windows desktop app opened Atlas, staged a proposal and discarded it.");
+    console.log("The extracted desktop app opened Atlas, staged a proposal and discarded it.");
   } finally {
     await desktop.close();
     fs.rmSync(base,{recursive:true,force:true,maxRetries:4});

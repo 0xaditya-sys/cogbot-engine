@@ -16,6 +16,7 @@ jobs:
         with:
           persist-credentials: false
       - run: python -m pip install playwright==1.55.0
+      - run: python cogbot/release/terminal_assets.py
       - run: python cogbot/tests/dashboard_smoke.py
       - name: Connect the CLI to an isolated Electron window
         run: |
@@ -43,6 +44,82 @@ jobs:
         with:
           name: Cogbot-UI
           path: captures/*.png
+  native:
+    name: desktop (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux
+            arch: x64
+            file: Cogbot-Linux-x64.tar.gz
+          - os: macos-latest
+            platform: darwin
+            arch: arm64
+            file: Cogbot-macOS-arm64.zip
+    env:
+      ARCH: ${{ matrix.arch }}
+      PLATFORM: ${{ matrix.platform }}
+      ARTIFACT: ${{ matrix.file }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Build the portable engine and native Electron package
+        run: |
+          set -euo pipefail
+          test "$(node -p process.arch)" = "$ARCH"
+          python3 -m venv "$RUNNER_TEMP/venv"
+          source "$RUNNER_TEMP/venv/bin/activate"
+          python -m pip install pyinstaller==6.22.3
+          python cogbot/release/terminal_assets.py
+          cp cogbot/Cogbot.pyw CogbotMain.py
+          python -m PyInstaller --noconfirm --onedir --console --name CogbotEngine --add-data "cogbot/dashboard:cogbot/dashboard" CogbotMain.py
+          npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/tools" @electron/packager@19 playwright@1.55.0
+          "$RUNNER_TEMP/tools/node_modules/.bin/electron-packager" cogbot/desktop_app Cogbot --platform="$PLATFORM" --arch="$ARCH" --electron-version=44.13.3 --out=dist --overwrite --no-prune
+          mkdir extracted
+          if [ "$PLATFORM" = darwin ]; then
+            mv dist/Cogbot-darwin-arm64/Cogbot.app dist/
+            mv dist/CogbotEngine dist/Cogbot.app/Contents/Resources/engine
+            cp LICENSE dist/Cogbot.app/Contents/Resources/COGBOT-LICENSE.txt
+            codesign --force --deep --sign - dist/Cogbot.app
+            codesign --verify --deep dist/Cogbot.app
+            ditto -c -k --keepParent dist/Cogbot.app "$ARTIFACT"
+            ditto -x -k "$ARTIFACT" extracted
+          else
+            mv dist/Cogbot-linux-x64 dist/Cogbot
+            mv dist/CogbotEngine dist/Cogbot/resources/engine
+            cp LICENSE dist/Cogbot/COGBOT-LICENSE.txt
+            tar -C dist -czf "$ARTIFACT" Cogbot
+            tar -C extracted -xzf "$ARTIFACT"
+          fi
+      - name: Test the extracted app and embedded engine
+        run: |
+          set -euo pipefail
+          export NODE_PATH="$RUNNER_TEMP/tools/node_modules"
+          if [ "$PLATFORM" = darwin ]; then
+            extracted/Cogbot.app/Contents/Resources/engine/CogbotEngine --version
+            node cogbot/tests/packaged_desktop.cjs extracted/Cogbot.app/Contents/MacOS/Cogbot
+          else
+            extracted/Cogbot/resources/engine/CogbotEngine --version
+            if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ]; then
+              binary="$(realpath extracted/Cogbot/Cogbot)"
+              profile="$RUNNER_TEMP/cogbot-native"
+              printf 'abi <abi/4.0>,\n#include <tunables/global>\nprofile cogbot-native "%s" flags=(unconfined) {\n  userns,\n}\n' "$binary" > "$profile"
+              sudo apparmor_parser -a "$profile"
+              trap 'sudo apparmor_parser -R "$profile"' EXIT
+            fi
+            xvfb-run -a node cogbot/tests/packaged_desktop.cjs extracted/Cogbot/Cogbot
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ matrix.file }}
+          path: ${{ matrix.file }}
+          compression-level: 0
+          if-no-files-found: error
   windows:
     runs-on: windows-latest
     timeout-minutes: 15
@@ -54,6 +131,8 @@ jobs:
         shell: pwsh
         run: |
           python -m pip install pyinstaller==6.22.3
+          python cogbot/release/terminal_assets.py
+          if ($LASTEXITCODE) { throw 'Terminal client build failed' }
           Copy-Item cogbot/Cogbot.pyw CogbotMain.py
           python -m PyInstaller --noconfirm --onedir --console --name CogbotEngine --icon cogbot/release/Cogbot.ico --add-data "cogbot/dashboard:cogbot/dashboard" CogbotMain.py
       - name: Package the standalone Windows app

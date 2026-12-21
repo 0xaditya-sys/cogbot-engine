@@ -35,6 +35,7 @@ jobs:
         with:
           persist-credentials: false
       - run: python -m unittest discover -s cogbot/tests
+      - run: python cogbot/release/terminal_assets.py
       - id: version
         run: |
           python -I cogbot/release/build.py
