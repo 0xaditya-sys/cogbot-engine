@@ -34,6 +34,7 @@ class Terminal:
         self.name = "cogbot-shell-" + secrets.token_hex(10)
         self.lock = threading.Lock()
         self.log = ""
+        self.position = 0
         self.proc = None
         args = runner.docker_args(self.exe, work.image, self.name, ["sleep", "3600"])
         runner.authorize("Open a persistent shell for up to 60 minutes? Typed input runs without "
@@ -65,7 +66,7 @@ class Terminal:
                     raise ValueError("Shell startup failed. Check Docker and the selected image.")
                 self.proc = subprocess.Popen(
                     [self.exe, "exec", "-i", "--user=65534:65534", "--workdir=/work",
-                     self.name, "/bin/sh", "-c", PTY], cwd=cwd, stdin=subprocess.PIPE,
+                     "--env=TERM=xterm-256color", "--env=COLUMNS=80", "--env=LINES=24", self.name, "/bin/sh", "-c", PTY], cwd=cwd, stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=0)
                 threading.Thread(target=self.read, daemon=True).start()
             except BaseException:
@@ -76,22 +77,23 @@ class Terminal:
         decoder = codecs.getincrementaldecoder("utf8")("replace")
         with self.proc.stdout as pipe:
             while chunk := pipe.read(4096):
-                self.append(decoder.decode(chunk).replace("\r", ""))
+                self.append(decoder.decode(chunk))
         self.append("\n[Shell ended]\n")
 
     def append(self, text):
         with self.lock:
             self.log = (self.log + text)[-48000:]
+            self.position += len(text.encode("utf-16-le")) // 2
 
     def view(self):
         with self.lock:
-            return dict(running=self.proc.poll() is None,
+            return dict(running=self.proc.poll() is None, position=self.position, id=self.name,
                         output="[sensitive output withheld]" if SECRET.search(self.log) else self.log)
 
-    def send(self, text):
+    def send(self, text, raw=False):
         if len(text.encode()) > 4096 or "\0" in text or self.proc.poll() is not None:
             raise ValueError("Shell stopped or input too large.")
-        self.proc.stdin.write((text if text=="\x03" else text+"\n").encode())
+        self.proc.stdin.write((text if raw or text=="\x03" else text+"\n").encode())
         self.proc.stdin.flush()
 
     def close(self):

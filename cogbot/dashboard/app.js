@@ -224,6 +224,8 @@ async function poll() {
     const snapshot=await api("live");
     connected(true);
     shellState(snapshot.shell);
+    const timelineKey=JSON.stringify(snapshot.timeline);
+    if (timelineKey!==lastTimeline) {timeline=snapshot.timeline;lastTimeline=timelineKey;renderTimeline();}
     if (previewActive) desktop.metrics().then(previewMetrics).catch(error);
     const json=JSON.stringify(snapshot.tasks);
     if (json!==lastTasks) {
@@ -359,8 +361,61 @@ function connection() {
   return {provider:$("provider").value,port:$("port").value?Number($("port").value):null,
     key:$("secret").value,text:$("modelId").value.trim()};
 }
+let uploads=[],uploading=false;
+async function attachFiles(files) {
+  if (uploading || busy) return toast("Wait for the current operation to finish.");
+  const all=Array.from(files);
+  if (!all.length) return;
+  if (uploads.length+all.length>6 || [...uploads,...all].reduce((total,f)=>total+f.size,0)>2600000)
+    return toast("Attach up to six files totaling 2.6 MB.");
+  uploading=true;
+  try {
+    const next=[];
+    for (const f of all) {
+      const image=["image/jpeg","image/png","image/webp"].includes(f.type);
+      if (!f.size || (!image && f.size>96000) || /^(\.env|credentials\.json|id_rsa)|\.(pem|key|pfx)$/i.test(f.name))
+        throw Error("Use PNG, JPEG, WebP or a non-sensitive text file up to 96 KB.");
+      const data=await new Promise((resolve,reject)=>{
+        const reader=new FileReader();
+        reader.onload=()=>resolve(reader.result.split(",")[1]);
+        reader.onerror=()=>reject(Error("Could not read file."));
+        reader.readAsDataURL(f);
+      });
+      next.push({name:f.name,type:image?f.type:"text/plain",size:f.size,data});
+    }
+    uploads.push(...next);attachments();
+    $("prompt").focus();
+  } finally {uploading=false;}
+}
+$("upload").onchange=e=>{attachFiles(e.target.files).catch(error);e.target.value="";};
+document.addEventListener("dragover",e=>{
+  if (e.dataTransfer.types.includes("Files")) {e.preventDefault();$("composer").classList.add("drop");}
+});
+document.addEventListener("dragleave",e=>{if(!e.relatedTarget)$("composer").classList.remove("drop");});
+document.addEventListener("drop",e=>{
+  e.preventDefault();$("composer").classList.remove("drop");
+  if (!$("dialog").open&&!$("approval").open) attachFiles(e.dataTransfer.files).catch(error);
+});
+$("prompt").addEventListener("paste",e=>{
+  if (e.clipboardData.files.length) {e.preventDefault();attachFiles(e.clipboardData.files).catch(error);}
+});
+let timeline=[],lastTimeline="";
+function renderTimeline() {
+  if (!$("timeline")) return;
+  const expanded=new Set([...$("timeline").querySelectorAll("details[open]")].map(el=>el.dataset.row));
+  $("timeline").innerHTML=timeline.slice().reverse().map(t=>
+    '<details data-row="'+t.id+'" '+(expanded.has(String(t.id))?"open":"")+'><summary>'+
+    '<small>'+new Date(t.start*1000).toLocaleTimeString()+'</small> '+esc(t.name)+' · '+
+    '<b class="'+(t.status==="failed"?"danger":"pass")+'">'+esc(t.status)+'</b> '+(t.elapsed===undefined?"":t.elapsed+"s")+
+    '</summary><pre>'+esc(t.args)+(t.detail?"\n\n"+esc(t.detail):"")+'</pre></details>').join("")||
+    '<p>Tool calls will appear here during a chat.</p>';
+}
 function attachments() {
   $("attachments").innerHTML=selected.map((p,i)=>button("detach",'<span class="truncate">'+esc(p)+'</span>'+icon("close"),"",'data-id="'+i+'"')).join("");
+  if (uploads.length) $("attachments").innerHTML+=uploads.map((u,i)=>button("removeUpload",
+    (u.type.startsWith("image/")?'<img alt="" src="data:'+u.type+';base64,'+u.data+'">':icon("files"))+
+    '<span class="truncate">'+esc(u.name)+'</span>'+icon("close"),"",'data-id="'+i+'"')).join("")+
+    '<small>Sent to '+esc(state.provider)+' for this turn. Check for private data first.</small>';
 }
 function pick(open=false) {
   modal(open?"Open file":"Reference a project file",'<input id="filter" placeholder="Find a file" aria-label="Find a file"><div id="pick"></div>',"");
@@ -380,6 +435,7 @@ function pick(open=false) {
 }
 async function send() {
   if (busy||dirty) return toast("Finish the current action or stage your edits.");
+  if (uploading) return toast("Wait for attachments to finish loading.");
   const input=$("prompt").value.trim();
   if (!input) return $("prompt").focus();
   if (!state.model) return settings();
@@ -387,14 +443,15 @@ async function send() {
     return toast("Background tasks need Docker mode and local session storage.");
   const text=input+(selected.length?"\nReferenced files\n"+selected.join("\n"):"");
   const background=["auto","parallel"].includes(mode);
+  if (background && uploads.length) return toast("Remove attachments or choose Code, Plan or Review.");
   pending=text;
   messages();
   $("prompt").readOnly=true;
   if ($("editor")) $("editor").readOnly=true;
   try {
-    await run(background?"start":"ask",{mode,text,parallel:mode==="parallel"});
+    await run(background?"start":"ask",{mode,text,parallel:mode==="parallel",attachments:uploads});
     $("prompt").value="";
-    selected=[];
+    uploads=[];selected=[];
     attachments();
     if (background) openTab("agents");
     else if (state.edits.length) openTab("changes");
@@ -505,16 +562,45 @@ async function stage() {
     await read(current);
   } finally { el.readOnly=false; }
 }
-let shellActive=false;
+let shellActive=false,vt=null,offset=0,shellID="",writes=Promise.resolve();
 function shellState(shell) {
   if (shell) {
-    if ($("log").textContent!==shell.output) {
+    if (window.Terminal) {
+      if (shell.id!==shellID || !vt) {
+        vt?.dispose();
+        shellID=shell.id;
+        offset=0;
+        $("vt").hidden=false;
+        $("log").hidden=$("command").parentElement.hidden=true;
+        vt=new window.Terminal({cols:80,rows:24,fontSize:13,scrollback:3000,theme:{background:"#151516"}});
+        vt.open($("vt"));
+        const session=shellID;
+        vt.onData(text=>{
+          writes=writes.then(async()=>{
+            if (session!==shellID) return;
+            await api("shellInput",{text,raw:true,shell:session});
+            pollSoon();
+          }).catch(error);
+        });
+        vt.attachCustomKeyEventHandler(e=>!(e.ctrlKey&&e.code==="Backquote"));
+        vt.focus();
+      }
+      const n=shell.position-offset;
+      if (n>0) {
+        if (n>shell.output.length) vt.reset();
+        vt.write(shell.output.slice(-n));
+        offset=shell.position;
+      }
+    } else if ($("log").textContent!==shell.output) {
       $("log").textContent=shell.output;
       $("log").scrollTop=$("log").scrollHeight;
     }
     $("scope").textContent=shell.running?"Isolated shell · snapshot at start":"Shell stopped";
     $("shellToggle").textContent="End shell";
   } else if (shellActive) {
+    vt?.dispose();vt=null;shellID="";
+    $("vt").hidden=true;
+    $("log").hidden=$("command").parentElement.hidden=false;
     $("log").textContent="";
     $("scope").textContent="Temporary copy per command";
     $("shellToggle").textContent="Start shell";
@@ -714,6 +800,7 @@ function agents() {
   const open=new Set(Array.from($("content").querySelectorAll("details[open]"),el=>el.dataset.id));
   $("content").innerHTML='<div class="row wrap">'+button("auto",icon("auto")+"Auto task")+button("parallel",icon("layers")+"Parallel task")+'</div>'+testActions()+
     '<p>'+(state.private?"Restart without --no-save to run background tasks.":"Tasks run independently of this chat. Collect a finished proposal to review it.")+'</p>'+
+    '<div class="box"><h3>Execution timeline</h3><div id="timeline"></div></div>'+
     (tasks.map(t=>{
       const id='data-id="'+esc(t.id)+'"';
       return '<article class="box" data-job="'+esc(t.id)+'"><div class="row"><i></i><b>'+esc(t.status)+'</b><small>'+esc(t.parallel?"Parallel":"Auto")+
@@ -725,6 +812,7 @@ function agents() {
           (["paused","cancelled","needs-review"].includes(t.status)?button("continue","Continue","outline",id):""):
           button("cancel","Cancel task","danger",id)+button("continue","Recover stopped worker","",id))+'</article>';
     }).join("")||'<div class="box">No tasks in this project yet.</div>');
+  renderTimeline();
 }
 function usage() {
   $("content").innerHTML='<p>Model activity in this window. Background usage is tracked separately under Agents.</p>'+
@@ -830,7 +918,7 @@ async function action(name,id) {
     case "shellToggle":
       await run(shellActive?"shellEnd":"shellStart");
       shellState((await api("live")).shell);
-      return $("command").focus();
+      return vt?vt.focus():$("command").focus();
     case "loadPreview":
       if (!$("address")) return;
       await desktop.stopPreview();
@@ -898,7 +986,7 @@ async function action(name,id) {
     case "new": case "resume":
       if (busy||dirty) return toast("Finish your current action or stage your edits.");
       await run(name,{id});
-      selected=[]; current=""; attachments();
+      uploads=[];selected=[]; current=""; attachments();
       $("prompt").value="";
       setMode(state.mode);
       return openTab("");
@@ -955,6 +1043,8 @@ async function action(name,id) {
       if (!selected.includes(id)) selected.push(id);
       $("dialog").close();
       attachments(); return $("prompt").focus();
+    case "upload": return $("upload").click();
+    case "removeUpload": uploads.splice(Number(id),1);return attachments();
     case "detach": selected.splice(Number(id),1); return attachments();
     case "send": return send();
     case "auto": case "parallel":
@@ -967,9 +1057,9 @@ async function action(name,id) {
       return $("prompt").focus();
     case "terminal":
       $("term").hidden=!$("term").hidden;
-      if (!$("term").hidden) $("command").focus();
+      if (!$("term").hidden) vt?vt.focus():$("command").focus();
       return;
-    case "clear": $("log").textContent=""; commandHistory.length=historyIndex=0; return;
+    case "clear": vt?.clear(); $("log").textContent=""; commandHistory.length=historyIndex=0; return;
     case "read": return read(id);
     case "create":
       if (dirty) return toast("Stage or revert your current edits.");
@@ -1057,6 +1147,7 @@ document.addEventListener("click",e=>{
 });
 document.addEventListener("keydown",e=>{
   if (e.isComposing||e.defaultPrevented) return;
+  if (e.target.closest("#vt") && !(e.ctrlKey&&e.code==="Backquote")) return;
   if (desktop && (e.ctrlKey||e.metaKey) && ["+","=","-","0"].includes(e.key)) {
     e.preventDefault();
     return zoom(e.key==="0"?0:e.key==="-"?-1:1).catch(error);

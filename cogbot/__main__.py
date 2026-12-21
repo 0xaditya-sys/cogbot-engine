@@ -20,7 +20,7 @@ def main(argv=None):
     saved_provider, saved_model, saved_port = settings.load()
     parser = argparse.ArgumentParser(prog="cogbot", description="Start an interactive project session, or run a single task.")
     parser.add_argument("--version", action="version", version=f"Cogbot {__version__}")
-    parser.add_argument("mode", nargs="?", choices=["web", "desktop", "check", "plan", "review", "code", "providers",
+    parser.add_argument("mode", nargs="?", choices=["web", "desktop", "tui", "acp", "check", "plan", "review", "code", "providers",
                     "setup", "doctor", "version", "update", "rollback", "uninstall"])
     parser.add_argument("task", nargs="?")
     parser.add_argument("--repo", type=Path, default=Path.cwd())
@@ -85,8 +85,17 @@ def main(argv=None):
         parser.error("Invalid model ID.")
     if not 1 <= opts.steps <= 100:
         parser.error("--steps must be between 1 and 100.")
-    if opts.resume and (opts.mode not in (None, "web", "desktop") or opts.no_save):
+    if opts.resume and (opts.mode not in (None, "web", "desktop", "tui") or opts.no_save):
         parser.error("--resume requires interactive mode with session storage.")
+    if opts.mode in ("tui", "acp"):
+        if opts.task or opts.test == []:
+            parser.error("Use a project folder and an optional nonempty test command.")
+        client, opts.mode = opts.mode, "code"
+        if client == "acp":
+            from .acp import serve
+            return serve(opts)
+        from .tui import run as full_screen
+        return full_screen(opts)
     if opts.mode in ("web", "desktop"):
         from .dashboard_server import serve
         if opts.task or opts.test == [] or not 0 <= opts.listen_port <= 65535:

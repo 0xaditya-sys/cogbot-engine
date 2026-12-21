@@ -218,3 +218,10 @@ dialog label.row{display:flex}
 #recent svg{height:14px;width:14px;color:var(--muted)}
 #queryHistory{min-width:0;flex:1}
 @media(max-width:550px){.compare .codeLine small{display:none}.reviewBar{position:static}}
+#composer.drop{outline:2px dashed #a2ccff;outline-offset:5px}
+#attachments img{height:30px;width:38px;object-fit:cover;border-radius:5px}
+#attachments small{width:100%;padding-left:6px}
+#timeline summary{cursor:pointer;overflow-wrap:anywhere;padding:6px 0;font-size:13px}
+#timeline pre{max-height:250px;overflow:auto}
+#vt{flex:1;overflow:auto;min-height:0}
+#term:has(#vt:not([hidden])){height:min(65vh,460px)}

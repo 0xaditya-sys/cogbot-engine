@@ -15,6 +15,11 @@ ASSETS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascri
           "/style.css": ("style.css", "text/css"), "/mark.svg": ("mark.svg", "image/svg+xml")}
 
 
+for asset, kind in (("xterm.js", "text/javascript"), ("xterm.css", "text/css")):
+    if files("cogbot").joinpath("dashboard", asset).is_file():
+        ASSETS["/" + asset] = asset, kind
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
@@ -29,7 +34,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; "
-                         "style-src 'self'; img-src 'self'; connect-src 'self'; "
+                         "style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; "
                          "base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
         self.end_headers()
         self.wfile.write(body)
@@ -38,7 +43,10 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get_all("Host") != [self.server.host] or self.path not in ASSETS:
             return self.reply(404)
         name, kind = ASSETS[self.path]
-        self.reply(200, files("cogbot").joinpath("dashboard").joinpath(name).read_bytes(), kind)
+        content = files("cogbot").joinpath("dashboard").joinpath(name).read_bytes()
+        if name == "index.html" and "/xterm.js" in ASSETS:
+            content = content.replace(b"<!-- terminal -->", b'<link rel="stylesheet" href="/xterm.css"><script defer src="/xterm.js"></script>')
+        self.reply(200, content, kind)
 
     def do_POST(self):
         server = self.server

@@ -41,6 +41,17 @@ def exercise(link, repo):
         p.keyboard.press("ArrowDown")
         expect(p.locator("#results button")).to_be_focused()
         p.keyboard.press("Escape")
+        assert p.evaluate("typeof window.Terminal") == "function"
+        p.locator("#upload").set_input_files(dict(name="notes.txt", mimeType="text/plain", buffer=b"extra context"))
+        expect(p.locator("#attachments")).to_contain_text("notes.txt")
+        p.locator("[data-act=removeUpload]").click()
+        p.evaluate("""() => {
+          const transfer=new DataTransfer();
+          transfer.items.add(new File(['sample'], 'dropped.txt', {type:'text/plain'}));
+          document.dispatchEvent(new DragEvent('drop',{dataTransfer:transfer}));
+        }""")
+        expect(p.locator("#attachments")).to_contain_text("dropped.txt")
+        p.locator("[data-act=removeUpload]").click()
         p.get_by_label("Message Cogbot").press("@")
         p.locator("#filter").fill("one.txt")
         p.keyboard.press("Enter")

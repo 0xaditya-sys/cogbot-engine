@@ -153,7 +153,7 @@ class Dashboard:
             shell_view = terminal.view() if terminal else None
             if shell_view and sessions.sensitive(shell_view["output"], self.opts):
                 shell_view["output"] = "[sensitive output withheld]"
-            return dict(shell=shell_view, prompt=self.prompt, stream=self.stream, tasks=self.tasks(), busy=self.lock.locked())
+            return dict(shell=shell_view, timeline=self.session.timeline.snapshot(), prompt=self.prompt, stream=self.stream, tasks=self.tasks(), busy=self.lock.locked())
         if action == "approve":
             with self.condition:
                 if not self.prompt or self.prompt["id"] != data["id"] or self.answer is not None:
@@ -180,7 +180,12 @@ class Dashboard:
             if action == "shellInput":
                 if not self.terminal or sessions.sensitive(data["text"], self.opts):
                     raise ValueError("Start a shell and avoid entering credentials.")
-                self.terminal.send(data["text"])
+                if data.get("raw") is True:
+                    if data.get("shell") != self.terminal.name:
+                        raise ValueError("This terminal has closed.")
+                    self.terminal.send(data["text"], raw=True)
+                else:
+                    self.terminal.send(data["text"])
                 return {}
             self.revision += 1
             result = self.perform(action, data)
@@ -202,8 +207,16 @@ class Dashboard:
             mode = data["mode"]
             if mode not in {"code", "plan", "review"} or not text.strip():
                 raise ValueError("Choose a mode and enter a request.")
+            from .media import prepare
             o.mode = mode
-            s.ask(text)
+            items = data.get("attachments", [])
+            o.media = prepare(w, o, items)
+            try:
+                if items:
+                    text += "\nAttached for this turn only: " + ", ".join(item["name"] for item in items)
+                s.ask(text)
+            finally:
+                o.media = []
         elif action == "move":
             from .refactor import move
             path = data["path"]

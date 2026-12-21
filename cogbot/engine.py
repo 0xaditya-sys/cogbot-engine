@@ -83,8 +83,11 @@ def chat_step(endpoint, key, model, system, messages, schemas, emit=None, meter=
 def portable(tools, opts, task):
     limit_tools(tools, opts, task)
     endpoint, key = route(opts.provider, opts.port, getattr(opts, "keys", None))
-    messages = [*getattr(opts, "history", []), {"role": "user", "content": ground(tools.work, task)}]
+    from .media import content
     claude = opts.provider == "anthropic"
+    items = getattr(opts, "media", None)
+    history = getattr(opts, "history", []) if not items or opts.runtime == "portable" else []
+    messages = [*history, {"role": "user", "content": content(ground(tools.work, task), items, claude)}]
     step = claude_step if claude else chat_step
     prior = tools.work.edits.copy()
     retried = False

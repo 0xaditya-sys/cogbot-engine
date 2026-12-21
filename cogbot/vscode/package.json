@@ -1,0 +1,30 @@
+{
+  "name": "cogbot",
+  "displayName": "Cogbot",
+  "description": "Ask about code, explain diagnostics, suggest inline completions and review multi-file edits with the Cogbot CLI.",
+  "publisher": "0xaditya-sys",
+  "version": "0.17.0",
+  "license": "SEE LICENSE IN LICENSE.txt",
+  "engines": {"vscode": "^1.95.0"},
+  "categories": ["Other"],
+  "repository": {"type":"git","url":"https://github.com/0xaditya-sys/cogbot-engine.git"},
+  "main": "./extension.js",
+  "capabilities": {"untrustedWorkspaces":{"supported":false},"virtualWorkspaces":{"supported":false}},
+  "contributes": {
+    "commands": [
+      {"command":"cogbot.ask","title":"Cogbot: Ask About Selection or File"},
+      {"command":"cogbot.edit","title":"Cogbot: Propose Workspace Edits"},
+      {"command":"cogbot.inline","title":"Cogbot: Suggest Inline"},
+      {"command":"cogbot.explain","title":"Cogbot: Explain Diagnostic"}
+    ],
+    "menus":{"editor/context":[
+      {"command":"cogbot.ask","when":"resourceScheme == file","group":"cogbot@1"},
+      {"command":"cogbot.edit","when":"resourceScheme == file","group":"cogbot@2"},
+      {"command":"cogbot.inline","when":"resourceScheme == file","group":"cogbot@3"},
+      {"command":"cogbot.explain","when":"resourceScheme == file","group":"cogbot@4"}
+    ]},
+    "configuration":{"title":"Cogbot","properties":{
+      "cogbot.executable":{"type":"string","default":"","scope":"application","description":"Absolute path to a Cogbot executable. Leave empty for the managed CLI."}
+    }}
+  }
+}

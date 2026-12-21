@@ -60,6 +60,20 @@ class Tools:
         self.test = self.server = None
 
     def call(self, name, args):
+        timeline = getattr(self, "timeline", None)
+        if not timeline:
+            return self._call(name, args)
+        row = timeline.start(name, args)
+        try:
+            result = self._call(name, args)
+            payload = json.loads(result)
+        except BaseException:
+            timeline.finish(row, "Tool interrupted", True)
+            raise
+        timeline.finish(row, payload.get("result", payload.get("error", "")), "error" in payload)
+        return result
+
+    def _call(self, name, args):
         with self.work.lock:
             try:
                 fields = self.schemas[name]["parameters"]["properties"]

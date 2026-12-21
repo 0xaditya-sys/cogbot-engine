@@ -6,6 +6,7 @@
 <title>Cogbot</title>
 <link rel="icon" href="/mark.svg">
 <link rel="stylesheet" href="/style.css">
+<!-- terminal -->
 <script defer src="/app.js"></script>
 </head>
 <body>
@@ -67,6 +68,8 @@
           <textarea rows="2" id="prompt" placeholder="Ask Cogbot anything, @ to add files, / for commands" aria-label="Message Cogbot"></textarea>
           <div class="bar">
             <button data-act="attach" data-i="plus" title="Add a project file"></button>
+            <input type="file" id="upload" hidden multiple>
+            <button data-act="upload" data-i="folder" title="Attach text or images"></button>
             <button id="mode" data-act="modes" aria-haspopup="true"></button>
             <span class="grow"></span>
             <button id="model" data-act="settings"></button>
@@ -90,6 +93,7 @@
   </div>
   <section id="term" hidden>
     <div class="row"><b>Terminal</b><small id="scope"></small><span class="grow"></span><button id="shellToggle" data-act="shellToggle" class="outline">Start shell</button><button data-act="clear" data-i="trash" title="Clear output"></button><button data-act="terminal" data-i="close" title="Close terminal"></button></div>
+    <div id="vt" hidden></div>
     <pre id="log"></pre>
     <label><span>❯</span><input id="command" placeholder="Enter a command" autocomplete="off" spellcheck="false" aria-label="Terminal command"></label>
   </section>

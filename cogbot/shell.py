@@ -9,6 +9,7 @@ from .index import pending_impact
 from . import ui, runner, changes, lsp, jobs, contracts
 from .ui import paint, show_diff
 from .review import Review
+from .activity import Timeline
 from .usage import Usage
 from .providers import PROVIDERS, probe, valid_id
 from .tools import Tools
@@ -96,6 +97,7 @@ class Session:
     def __init__(self, opts):
         self.opts = opts
         opts.usage = Usage(opts)
+        self.timeline = Timeline(opts)
         self.review = Review()
         self.changes = changes.Changes(opts)
         self.branch = ""
@@ -108,6 +110,7 @@ class Session:
 
     def reset(self):
         self.review.reset()
+        self.timeline.clear()
         self.opts.history = []
         self.messages = []
         self.session_id = self.parent_id = None
@@ -130,6 +133,7 @@ class Session:
         key = sessions.save(self.work, self.opts, None, self.messages, parent=parent)
         self.parent_id, self.session_id = parent, key
         self.review.reset()
+        self.timeline.clear()
         return key
 
     def resume(self, key):
@@ -149,6 +153,7 @@ class Session:
             self.work, self.loaded = previous, loaded
             raise
         self.review.reset()
+        self.timeline.clear()
         self.parent_id = parent
         self.session_id, self.messages, self.saved = key, messages, True
         self.opts.history = messages.copy()
@@ -224,6 +229,7 @@ class Session:
         repairing = getattr(opts, "repairing", False)
         tools = Tools(self.work, opts.mode, None if repairing else opts.test,
                       None if repairing else getattr(opts, "lsp", None))
+        tools.timeline = self.timeline
         if repairing or getattr(opts, "issue", False):
             tools.guard_tests = tuple(opts.test or ("<no-command>",))
             tools.restrict()
@@ -232,7 +238,7 @@ class Session:
         start = time.monotonic()
         print(paint(f"  {opts.provider} / {opts.model}  ·  Ctrl+C to cancel", "2"), flush=True)
         try:
-            run = engine.hermes if opts.runtime == "hermes" else engine.portable
+            run = engine.hermes if opts.runtime == "hermes" and not getattr(opts, "media", None) else engine.portable
             answer = run(tools, opts, task)
         except (Exception, KeyboardInterrupt):
             self.work.edits = before
@@ -242,7 +248,7 @@ class Session:
         if getattr(opts, "display", None) or not getattr(opts, "no_save", False):
             self.messages = (self.messages + pair)[-64:]
             self.checkpoint()
-        if opts.runtime == "portable":
+        if opts.runtime == "portable" or getattr(opts, "media", None):
             opts.history.extend(pair)
             self.trim_history()
         if getattr(opts, "display", None):
@@ -445,6 +451,7 @@ class Session:
             if self.work.edits and input("Type apply to save the displayed changes > ") == "apply":
                 print("Applied:", ", ".join(self.changes.apply(self.work)))
                 self.review.reset()
+                self.timeline.clear()
                 self.loaded = True
                 self.checkpoint()
         elif cmd == "/discard":

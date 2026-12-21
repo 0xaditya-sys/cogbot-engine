@@ -23,6 +23,7 @@ const assert = require("node:assert/strict");
     page.on("pageerror",e=>errors.push(e.message));
     await page.locator("#root").filter({hasText:"Atlas"}).waitFor();
     assert.equal(await page.evaluate(()=>typeof require),"undefined");
+    assert.equal(await page.evaluate(()=>typeof window.Terminal),"function");
     assert.equal(await page.evaluate(()=>window.cogbotDesktop.platform),process.platform);
     assert.equal(await desktop.evaluate(({app})=>app.isPackaged),true);
     assert.equal(await desktop.evaluate(({app})=>app.getVersion()),"0.17.0");
