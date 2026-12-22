@@ -20,11 +20,13 @@ def main(argv=None):
     saved_provider, saved_model, saved_port = settings.load()
     parser = argparse.ArgumentParser(prog="cogbot", description="Start an interactive project session, or run a single task.")
     parser.add_argument("--version", action="version", version=f"Cogbot {__version__}")
-    parser.add_argument("mode", nargs="?", choices=["web", "desktop", "tui", "acp", "check", "plan", "review", "code", "providers",
+    parser.add_argument("mode", nargs="?", choices=["web", "desktop", "tui", "acp", "serve", "check", "plan", "review", "code", "providers",
                     "setup", "doctor", "version", "update", "rollback", "uninstall"])
     parser.add_argument("task", nargs="?")
     parser.add_argument("--repo", type=Path, default=Path.cwd())
-    parser.add_argument("--listen-port", type=int, default=0, help="Dashboard localhost port (default: automatic)")
+    parser.add_argument("--listen-port", type=int, default=0, help="Dashboard or API localhost port (default: automatic)")
+    parser.add_argument("--background", action="store_true", help="Detach the local API server after startup.")
+    parser.add_argument("--allow-apply", action="store_true", help="Permit approved API proposals to be applied.")
     parser.add_argument("--no-open", action="store_true", help="Print the web URL without launching a browser")
     parser.add_argument("--provider", choices=engine.PROVIDERS, default=os.getenv("COGBOT_PROVIDER", saved_provider))
     parser.add_argument("--model", default=os.getenv("COGBOT_MODEL"))
@@ -50,6 +52,8 @@ def main(argv=None):
     parser.add_argument("--include-untracked", action="store_true", help="Also read untracked, non-ignored files in Git projects.")
     parser.add_argument("--yes", action="store_true", help="Confirm uninstall without a prompt.")
     opts = parser.parse_args(argv)
+    if opts.mode != "serve" and (opts.background or opts.allow_apply):
+        parser.error("--background and --allow-apply require serve.")
     opts.access = opts.access or onboarding.access()
     if opts.mode in ("version", "update", "rollback", "uninstall"):
         if opts.task:
@@ -87,6 +91,11 @@ def main(argv=None):
         parser.error("--steps must be between 1 and 100.")
     if opts.resume and (opts.mode not in (None, "web", "desktop", "tui") or opts.no_save):
         parser.error("--resume requires interactive mode with session storage.")
+    if opts.mode == "serve":
+        if opts.task or opts.test is not None or not 0 <= opts.listen_port <= 65535:
+            parser.error("Use serve with --repo PATH and an optional --listen-port.")
+        from .service import serve
+        return serve(opts)
     if opts.mode in ("tui", "acp"):
         if opts.task or opts.test == []:
             parser.error("Use a project folder and an optional nonempty test command.")

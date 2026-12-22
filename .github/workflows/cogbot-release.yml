@@ -1,13 +1,16 @@
 name: Cogbot release
 on:
   push:
-    branches: [main, cogbot-v0.17, cogbot-v0.16, cogbot-v0.15, cogbot-v0.13, cogbot-v0.13-validation]
+    branches: [main, cogbot-v0.18, cogbot-v0.17, cogbot-v0.16, cogbot-v0.15, cogbot-v0.13, cogbot-v0.13-validation]
     paths:
       - 'cogbot/release/**'
       - 'cogbot/vscode/**'
       - 'cogbot/desktop_app/updates.cjs'
       - 'cogbot/tui.py'
       - 'cogbot/acp.py'
+      - 'cogbot/service.py'
+      - 'cogbot/__main__.py'
+      - 'cogbot/sdk.*'
       - 'cogbot/media.py'
       - 'cogbot/activity.py'
       - 'cogbot/desktop_app/**'

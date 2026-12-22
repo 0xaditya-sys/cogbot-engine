@@ -90,7 +90,8 @@ class Tools:
                 preview = args.get("path") or args.get("query", "")
                 if getattr(self, "timeline", None):
                     preview = self.timeline.preview(preview)
-                ui.activity(name, preview)
+                if not getattr(self, "quiet", False):
+                    ui.activity(name, preview)
                 if name in ("cog_edit", "cog_patch", "cog_batch", "cog_move"):
                     before = self.work.edits.copy()
                     try:

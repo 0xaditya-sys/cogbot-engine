@@ -17,8 +17,8 @@ async function verify(){
     return {url,ok:true,body:fs.createReadStream(archive)};
   };
   try{
-    assert.equal(await updates.check(root,"0.16.0"),version);
-    assert.ok(updates.installed(root,version,"0.16.0"));
+    assert.equal(await updates.check(root,"0.17.0"),version);
+    assert.ok(updates.installed(root,version,"0.17.0"));
     assert.equal(await updates.check(root,version),null);
     console.log("Verified staged update with actual "+name);
   } finally {fs.rmSync(root,{recursive:true,force:true,maxRetries:5,retryDelay:200});}

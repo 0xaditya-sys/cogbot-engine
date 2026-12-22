@@ -1,0 +1,30 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+
+const { Cogbot, CogbotError } = await import(process.env.COGBOT_SDK_JS
+  ? pathToFileURL(process.env.COGBOT_SDK_JS).href : "../sdk.ts");
+const connection = JSON.parse(readFileSync(0, "utf8"));
+const client = new Cogbot(connection);
+assert.throws(() => new Cogbot({ url: "https://example.org", token: "" }));
+assert.equal((await client.status()).allowApply, true);
+assert.deepEqual(await client.models(), ["fixture"]);
+const initial = await client.create();
+const events = [];
+const result = await client.prompt(initial, "rename old", "code", e => events.push(e));
+assert.deepEqual(events.map(e => e.name), ["start", "tool", "tool", "progress"]);
+assert.equal(result.answer, "Completed ✓");
+assert.deepEqual(result.proposal.files, ["app.py", "lib.py"]);
+assert.deepEqual((await client.get(initial)).proposal, result.proposal);
+assert.match(readFileSync("lib.py", "utf8"), /def old/);
+const rejected = status => e => e instanceof CogbotError && e.status === status;
+await assert.rejects(client.apply(initial, true), rejected(409));
+const discarded = await client.discard(result);
+assert.equal(discarded.proposal, null);
+await assert.rejects(client.prompt(discarded, "sensitive-output", "plan", () => {}), rejected(422));
+const approved = await client.prompt(discarded, "rename old", "code");
+const applied = await client.apply(approved, true);
+assert.match(readFileSync("app.py", "utf8"), /from lib import new/);
+assert.match(readFileSync("lib.py", "utf8"), /def new/);
+await client.close(applied);
+await assert.rejects(client.get(applied), rejected(404));

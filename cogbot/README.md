@@ -1,4 +1,6 @@
-# Cogbot v0.17.0
+# Cogbot v0.18 preview
+
+The [local API guide](API.md) covers the server, Python and TypeScript clients, session revisions, streaming and explicit approvals. Run the preview from this branch. The downloads below are v0.17.0 stable.
 
 [Windows x64](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.17.0/Cogbot-Windows-x64.zip) · [Linux x64](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.17.0/Cogbot-Linux-x64.tar.gz) · [macOS Apple Silicon](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.17.0/Cogbot-macOS-arm64.zip) · [VS Code extension](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.17.0/Cogbot.vsix) · [Checksums and provenance](https://github.com/0xaditya-sys/cogbot-engine/releases/tag/v0.17.0)
 

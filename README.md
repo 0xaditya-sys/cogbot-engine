@@ -2,7 +2,11 @@
 
 Cogbot is a coding assistant for the browser, desktop and terminal. Plan changes, run parallel coding tasks, and review edits across files before applying them.
 
-### Cogbot 0.17.0
+### v0.18 developer preview
+
+Start a local server and build an integration with [Python or TypeScript](cogbot/API.md). Stream tool activity, review proposed changes across files and approve a specific revision. Use this branch for the preview.
+
+### Cogbot 0.17.0 stable
 
 [Windows x64](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.17.0/Cogbot-Windows-x64.zip) · [Linux x64](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.17.0/Cogbot-Linux-x64.tar.gz) · [macOS Apple Silicon](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.17.0/Cogbot-macOS-arm64.zip) · [VS Code extension](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.17.0/Cogbot.vsix) · [Checksums and provenance](https://github.com/0xaditya-sys/cogbot-engine/releases/tag/v0.17.0)
 
