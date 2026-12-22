@@ -45,13 +45,16 @@ def main(argv=None):
     parser.add_argument("--context-chars", type=int, default=4800, help="Project evidence budget.")
     parser.add_argument("--review-model", default="", help="Independent review model on this provider.")
     runtime = parser.add_mutually_exclusive_group()
-    runtime.add_argument("--runtime", choices=["hermes", "portable"], default="hermes")
+    runtime.add_argument("--runtime", choices=["full", "portable"], default="full",
+                         type=lambda name: "full" if name == "hermes" else name)
     runtime.add_argument("--lite", action="store_const", dest="runtime", const="portable",
-                         help="Use the standalone runner without Hermes or project memory.")
+                         help="Use the standalone runner without Cogbot or project memory.")
     parser.add_argument("--test", nargs=argparse.REMAINDER, help="Last option. Test executable followed by arguments.")
     parser.add_argument("--include-untracked", action="store_true", help="Also read untracked, non-ignored files in Git projects.")
     parser.add_argument("--yes", action="store_true", help="Confirm uninstall without a prompt.")
     opts = parser.parse_args(argv)
+    if opts.runtime == "full":
+        opts.runtime = "hermes"
     if opts.mode != "serve" and (opts.background or opts.allow_apply):
         parser.error("--background and --allow-apply require serve.")
     opts.access = opts.access or onboarding.access()
@@ -145,7 +148,7 @@ def main(argv=None):
         opts.test = project.command(work)
     tools = Tools(work, opts.mode, opts.test)
     run = engine.hermes if opts.runtime == "hermes" else engine.portable
-    print(safe_display(f"{opts.runtime} · {opts.provider} · {opts.model}"), file=sys.stderr)
+    print(safe_display(f"{'full' if opts.runtime == 'hermes' else opts.runtime} · {opts.provider} · {opts.model}"), file=sys.stderr)
     output = Display()
     opts.emit = None if opts.no_stream else output
     answer = run(tools, opts, opts.task)

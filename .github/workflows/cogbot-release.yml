@@ -9,6 +9,10 @@ on:
       - 'cogbot/tui.py'
       - 'cogbot/acp.py'
       - 'cogbot/service.py'
+      - 'cogbot/agents.py'
+      - 'cogbot/forge.py'
+      - 'cogbot/remote.py'
+      - 'cogbot/engine.py'
       - 'cogbot/__main__.py'
       - 'cogbot/sdk.*'
       - 'cogbot/media.py'
@@ -61,7 +65,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        os: [windows-latest, ubuntu-latest, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 18
     env:

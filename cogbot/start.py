@@ -14,6 +14,6 @@ if sys.argv[1:] == ["--verify-runtime"]:
     import mcp
     import prompt_toolkit
     import tools.schemas
-    print("Full Hermes runtime ready.")
+    print("Full Cogbot runtime ready.")
 else:
     entry()

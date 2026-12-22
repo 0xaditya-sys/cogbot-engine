@@ -18,7 +18,7 @@ The [client guide](cogbot/README.md) covers the full-screen terminal, selection-
 
 ### Stable release for PowerShell
 
-Run once in Windows PowerShell or PowerShell 7. This executes the [release installer](https://github.com/0xaditya-sys/cogbot-engine/releases/latest), which downloads a private Python environment and full Hermes.
+Run once in Windows PowerShell or PowerShell 7. This executes the [release installer](https://github.com/0xaditya-sys/cogbot-engine/releases/latest), which downloads a private Python environment and the full Cogbot runtime.
 
 ```powershell
 irm https://github.com/0xaditya-sys/cogbot-engine/releases/latest/download/install.ps1 | iex
@@ -36,7 +36,7 @@ Cogbot can find code by concept and follow calls across files. Try `/find invoic
 
 Commands and tests default to Docker. For a Python project, start Docker with Linux containers and run `docker pull python:3.12-slim` once. Start `cogbot --test python -m unittest discover` in the project and use `/solve TASK` to implement a change and check the result, or `/fix` to repair an existing failure. [Read the execution and approval details](cogbot/README.md#commands-and-test-repair).
 
-Full Hermes is the default. Use `cogbot --lite` for the standalone engine. [Upgrade an existing installation](cogbot/README.md#upgrade-an-existing-installation). This fork is independent of Nous Research. The original upstream documentation follows below.
+The full Cogbot runtime is the default. Use `cogbot --lite` for the standalone engine. [Upgrade an existing installation](cogbot/README.md#upgrade-an-existing-installation). This fork is independent of Nous Research. The original upstream documentation follows below.
 
 ---
 

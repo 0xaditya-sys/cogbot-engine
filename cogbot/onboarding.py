@@ -55,7 +55,7 @@ def doctor(opts):
     print("Python      ", sys.version.split()[0])
     missing = [name for name in ("run_agent", "anthropic", "mcp", "browser_harness", "prompt_toolkit")
                if importlib.util.find_spec(name) is None]
-    print("Hermes      ", "missing " + ", ".join(missing) if missing else "dependencies found")
+    print("Cogbot      ", "missing " + ", ".join(missing) if missing else "dependencies found")
     print("Project     ", safe_display(str(Path(opts.repo).resolve())))
     print("Tools       ", opts.access)
     for tool in ("git", "docker"):

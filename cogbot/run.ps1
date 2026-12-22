@@ -9,7 +9,7 @@ try {
     $env:HERMES_HOME = Join-Path $HOME '.cogbot\hermes'
     . .\activate.ps1
     try {
-        & python -m cogbot --runtime hermes --repo $projectPath @forwarded
+        & python -m cogbot --runtime full --repo $projectPath @forwarded
         $resultCode = $LASTEXITCODE
     } finally {
         deactivate

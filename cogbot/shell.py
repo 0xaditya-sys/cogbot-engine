@@ -25,7 +25,7 @@ HELP = """
   /model [provider] ID      Switch and remember the selection
   /ping                     Try one short model call without project data
   /plan  /code  /review     Change mode, optionally followed by a task
-  /profile                  Show this project's Hermes profile
+  /profile                  Show this project's Cogbot profile
   /remember NOTE            Store a project convention for future sessions
   /memory [remove TEXT]     Read notes or remove a unique matching note
   /skills [NAME]            List or view reusable skills
@@ -200,7 +200,7 @@ class Session:
                 print(paint("  Hosted model · project context can leave this device", ui.GOLD))
             return
         scope = "folder" if not self.work.git else "Git + untracked" if opts.include_untracked else "Git tracked"
-        print(paint(f"Cogbot  {__version__}", "1;36") + f"    {opts.runtime}  /  {opts.mode}")
+        print(paint(f"Cogbot  {__version__}", "1;36") + f"    {'full' if opts.runtime == 'hermes' else opts.runtime}  /  {opts.mode}")
         print("  Project  " + safe_display(str(self.work.root)))
         print(f"  Context  {scope} · {len(self.work.base)} text files · {self.work.skipped} excluded")
         print("  Model    " + safe_display(f"{opts.provider} / {opts.model or 'choose with /settings'}"))

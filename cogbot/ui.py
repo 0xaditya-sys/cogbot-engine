@@ -58,7 +58,7 @@ def header(session, w):
     work, opts = session.work, session.opts
     model = f"{opts.provider} / {opts.model}" if opts.model else "/settings to choose a model"
     runner = getattr(work, "sandbox", "docker")
-    info = f"{opts.runtime}  /  {opts.mode}  ·  {runner}"
+    info = f"{'full' if opts.runtime == 'hermes' else opts.runtime}  /  {opts.mode}  ·  {runner}"
     project = work.root.name
     branch = getattr(session, "branch", "")
     if branch:

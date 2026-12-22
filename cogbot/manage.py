@@ -147,7 +147,7 @@ def verify(folder):
     with tempfile.TemporaryDirectory() as temp:
         env = dict(os.environ, HERMES_HOME=temp)
         subprocess.run([str(python(folder)), "-I", "-X", "utf8", str(folder / "cogbot/start.py"),
-                        "--verify-runtime"], env=env, cwd=folder, timeout=150, check=True)
+                        "--verify-runtime"], env=env, cwd=folder, timeout=150, check=True, capture_output=True)
 
 
 def activate(current, previous, path_added):
@@ -180,7 +180,7 @@ def install(bundle, uv):
     old = state() if (base / "state.json").exists() else {}
     if not old and any(p.name != "python" for p in base.iterdir()):
         raise ValueError("Unrecognized files at the managed installation path.")
-    print("Cogbot " + __version__ + "   3/3   Verifying the full Hermes runtime", flush=True)
+    print("Cogbot " + __version__ + "   3/3   Verifying the full Cogbot runtime", flush=True)
     if not target.exists():
         target.mkdir(parents=True, mode=0o700)
         try:
@@ -193,9 +193,9 @@ def install(bundle, uv):
             env.update(UV_PYTHON_INSTALL_DIR=str(base / "python"), UV_PROJECT_ENVIRONMENT=str(target / ".venv"))
             subprocess.run([str(runtime), "sync", "--managed-python", "--python", "3.14", "--frozen",
                             "--no-install-project", "--extra", "anthropic", "--extra", "mcp"],
-                           cwd=target, env=env, check=True)
+                           cwd=target, env=env, check=True, capture_output=True)
             subprocess.run([str(python(target)), "-I", str(target / "cogbot/provision.py"), str(runtime)],
-                           cwd=target, env=env, check=True)
+                           cwd=target, env=env, check=True, capture_output=True)
             verify(target)
         except BaseException:
             shutil.rmtree(target, ignore_errors=True)

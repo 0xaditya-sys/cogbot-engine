@@ -16,10 +16,10 @@ def dispatch():
         pair == ("--runtime", "portable") for pair in zip(options, options[1:]))
     if not lite and not set(options).intersection({"--version", "--help", "-h"}):
         if not runtime:
-            sys.exit("Hermes was not installed. Reinstall from a full checkout or run cogbot --lite.")
+            sys.exit("Cogbot was not installed. Reinstall from a full checkout or run cogbot --lite.")
         root, python = map(Path, runtime)
         if not (root / "run_agent.py").is_file() or not python.is_file():
-            sys.exit("Hermes checkout or environment moved. Run the installer again or use --lite.")
+            sys.exit("Cogbot checkout or environment moved. Run the installer again or use --lite.")
         if os.path.normcase(sys.executable) != os.path.normcase(str(python)):
             cmd = [str(python), "-I", "-X", "utf8", os.path.abspath(sys.argv[0]), *args]
             if os.name != "nt":

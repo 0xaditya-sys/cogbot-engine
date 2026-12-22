@@ -97,5 +97,5 @@ class Native(unittest.TestCase):
 
     def test_lite_never_imports_hermes(self):
         self.opts.runtime = "portable"
-        with self.assertRaisesRegex(ValueError, "full Hermes"):
+        with self.assertRaisesRegex(ValueError, "full Cogbot"):
             native.commands("/mcp", "connect", self.work, self.opts)

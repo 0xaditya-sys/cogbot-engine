@@ -32,7 +32,13 @@ with tempfile.TemporaryDirectory(prefix="Project with spaces ") as tmp:
     (project / "hello.py").write_text("print('hello')\n")
     (project / "cogbot.py").write_text("raise AssertionError('project import')\n")
     def run(args, user_input="", **options):
-        subprocess.run(args, cwd=project, text=True, input=user_input, check=True, timeout=480, **options)
+        if "stdout" in options or "capture_output" in options or any(str(a).endswith("installed.py") for a in args):
+            return subprocess.run(args, cwd=project, text=True, input=user_input, check=True, timeout=480, **options)
+        result = subprocess.run(args, cwd=project, text=True, input=user_input, timeout=480, errors="replace",
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **options)
+        print(result.stdout)
+        result.check_returncode()
+        assert "hermes" not in result.stdout.casefold(), "Unexpected upstream branding in installer"
 
     # Change only the distribution location. Use the real uv download and digest.
     with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=str(out))) as server:

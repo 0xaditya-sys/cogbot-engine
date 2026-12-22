@@ -139,7 +139,7 @@ class Dashboard:
                     git=w.git, branch=changes.branch(w), remote=remote(w),
                     files=sorted(w.files()), edits=sorted(w.edits), skipped=w.skipped,
                     diff=review.describe(w), review=s.review.sync(w), messages=list(s.messages), recent=self.recent(), session=s.session_id, parent=s.parent_id,
-                    mode=o.mode, runtime=o.runtime, provider=o.provider, model=o.model, port=o.port,
+                    mode=o.mode, runtime="full" if o.runtime == "hermes" else o.runtime, provider=o.provider, model=o.model, port=o.port,
                     providers={k: bool(v[1]) for k, v in providers.PROVIDERS.items()},
                     usage=o.usage.report(), stats=[dict(provider=k[0], model=k[1], calls=v[0],
                         input=v[1], output=v[2], cost=v[3], unknown=v[4], estimated=v[5])

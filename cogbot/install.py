@@ -38,7 +38,7 @@ def add_windows_path(folder):
 def provision(root, home):
     required = ["run_agent.py", "uv.lock", "pm/lock.json", "agent/agent_init.py", "tools/registry.py"]
     if not all((root / file).is_file() for file in required):
-        sys.exit("Full Hermes source required. In a sparse clone run git sparse-checkout disable, "
+        sys.exit("Full Cogbot source required. In a sparse clone run git sparse-checkout disable, "
                  "then rerun install.py. For portable only use install.py --lite.")
     digest = hashlib.sha256((root / "uv.lock").read_bytes()).hexdigest()[:16]
     env_dir = home / "runtimes" / digest
@@ -56,20 +56,20 @@ def provision(root, home):
             uv = next(dest.rglob(uv.name), None)
         if not uv:
             sys.exit("Install uv, then run this installer again.")
-    print("Preparing the locked Hermes environment (Python 3.14) ...", flush=True)
+    print("Preparing the locked Cogbot environment (Python 3.14) ...", flush=True)
     env = dict(os.environ, UV_PROJECT_ENVIRONMENT=str(env_dir), UV_PYTHON_DOWNLOADS="automatic")
     for key in ("PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV", "UV_PROJECT"):
         env.pop(key, None)
-    subprocess.run([str(uv), "sync", "--frozen", "--python", "3.14", "--no-install-project",
-                    "--extra", "anthropic", "--extra", "mcp"], cwd=root, env=env, check=True)
+    subprocess.run([str(uv), "--quiet", "sync", "--frozen", "--python", "3.14", "--no-install-project",
+                    "--extra", "anthropic", "--extra", "mcp"], cwd=root, env=env, check=True, capture_output=True)
     with tempfile.TemporaryDirectory() as profile:
         env["HERMES_HOME"] = profile
         subprocess.run([str(python), "-I", "-c",
                         "import sys;sys.path.insert(0,sys.argv[1]);from run_agent import AIAgent;"
                         "import tools.schemas, anthropic, mcp, browser_harness", str(root)],
-                       cwd=root, env=env, check=True)
+                       cwd=root, env=env, check=True, capture_output=True)
     subprocess.run([str(python), "-I", str(root / "cogbot/provision.py"), str(uv)],
-                   cwd=root, env=env, check=True)
+                   cwd=root, env=env, check=True, capture_output=True)
     return [str(root), str(python)]
 
 
