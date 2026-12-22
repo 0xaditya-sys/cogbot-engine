@@ -2,13 +2,13 @@
 
 The [local API guide](API.md) covers the server, Python and TypeScript clients, session revisions, streaming and explicit approvals. See [agent and integration setup](INTEGRATIONS.md) for provider routing, tool permissions, private plugins and opt-in GitHub automation.
 
-[Windows x64](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.18.0/Cogbot-Windows-x64.zip) · [Linux x64](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.18.0/Cogbot-Linux-x64.tar.gz) · [macOS Apple Silicon](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.18.0/Cogbot-macOS-arm64.zip) · [VS Code extension](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.18.0/Cogbot.vsix) · [Checksums and provenance](https://github.com/0xaditya-sys/cogbot-engine/releases/tag/v0.18.0)
+[Windows x64](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.18.0/Cogbot-Windows-x64.zip) · [Linux x64](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.18.0/Cogbot-Linux-x64.tar.gz) · [Apple Silicon availability](https://github.com/0xaditya-sys/cogbot-engine/releases/tag/v0.18.0) · [VS Code extension](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.18.0/Cogbot.vsix) · [Checksums and provenance](https://github.com/0xaditya-sys/cogbot-engine/releases/tag/v0.18.0)
 
 ## Choose a client
 
 - **Windows**. Extract the entire ZIP into a new folder. Open `Cogbot/Cogbot.exe`. The Windows executable is unsigned.
 - **Linux x64**. Extract with `tar -xzf Cogbot-Linux-x64.tar.gz` and run `./Cogbot/Cogbot` in a graphical session with Electron system dependencies and Chromium sandbox support. Build tests use Ubuntu.
-- **Apple Silicon**. Extract the ZIP and open `Cogbot.app`. This build is ad hoc signed. It lacks Apple notarization, so macOS may block it.
+- **Apple Silicon**. Look for the separately verified Mac archive on the release page. Once available, extract the ZIP and open `Cogbot.app`. This build is ad hoc signed. It lacks Apple notarization, so macOS may block it.
 - **CLI**. After the managed installation below, use `cogbot setup` to select a model. Start the regular client with `cogbot`, the full-screen client with `cogbot tui`, or the browser with `cogbot web`. Use `cogbot update` for an existing managed CLI.
 - **VS Code**. Install the CLI and configure a model first. Choose **Extensions → Install from VSIX** and open `Cogbot.vsix`. Open a trusted local repository at its root and right-click a file to use Cogbot. Windows needs the CLI launcher on PATH. Restart the editor after installation.
 

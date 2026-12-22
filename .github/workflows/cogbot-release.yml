@@ -35,12 +35,11 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   desktop:
     needs: build
     uses: ./.github/workflows/cogbot-dashboard.yml
-    with:
-      verify_macos_installer: true
   build:
     if: github.repository == '0xaditya-sys/cogbot-engine'
     runs-on: ubuntu-latest
@@ -122,10 +121,6 @@ jobs:
           path: release-out
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: Cogbot-macOS-arm64.zip
-          path: release-out
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
           name: Cogbot-VSCode
           path: release-out
       - name: Verify desktop and editor archives and include them in the manifest
@@ -133,10 +128,9 @@ jobs:
           cp captures/workspace.png release-out/Cogbot-Preview.png
           cd release-out
           unzip -tq Cogbot-Windows-x64.zip
-          unzip -tq Cogbot-macOS-arm64.zip
           tar -tzf Cogbot-Linux-x64.tar.gz >/dev/null
           unzip -tq Cogbot.vsix
-          sha256sum Cogbot-Windows-x64.zip Cogbot-Linux-x64.tar.gz Cogbot-macOS-arm64.zip Cogbot.vsix Cogbot-Preview.png >> SHA256SUMS
+          sha256sum Cogbot-Windows-x64.zip Cogbot-Linux-x64.tar.gz Cogbot.vsix Cogbot-Preview.png >> SHA256SUMS
       - name: Verify manifest and require a new tag at the main branch tip
         env:
           GH_TOKEN: ${{ github.token }}
@@ -161,9 +155,9 @@ jobs:
           cp "$SIGNATURE" release-out/provenance.jsonl
           base="https://github.com/$GITHUB_REPOSITORY"
           cat > notes.md <<EOF
-          **[Windows x64]($base/releases/download/$TAG/Cogbot-Windows-x64.zip)** · **[Linux x64]($base/releases/download/$TAG/Cogbot-Linux-x64.tar.gz)** · **[macOS Apple Silicon]($base/releases/download/$TAG/Cogbot-macOS-arm64.zip)** · **[VS Code extension]($base/releases/download/$TAG/Cogbot.vsix)**
+          **[Windows x64]($base/releases/download/$TAG/Cogbot-Windows-x64.zip)** · **[Linux x64]($base/releases/download/$TAG/Cogbot-Linux-x64.tar.gz)** · **[VS Code extension]($base/releases/download/$TAG/Cogbot.vsix)**
 
-          Extract the full desktop archive into its own folder. Launch Cogbot.exe on Windows, Cogbot on Linux or Cogbot.app on macOS. The Windows app is unsigned. The Mac build is ad hoc signed and has no Apple notarization. SHA256SUMS and GitHub build provenance cover all downloads.
+          Extract the full desktop archive into its own folder. Launch Cogbot.exe on Windows or Cogbot on Linux. The Windows app is unsigned. SHA256SUMS and GitHub build provenance cover the release files. Apple Silicon downloads are listed separately after native verification.
 
           Build integrations with the [Python and TypeScript clients]($base/blob/$TAG/cogbot/API.md), stream verified autonomous tasks and resume remote sessions over SSH. [Agent profiles]($base/blob/$TAG/cogbot/INTEGRATIONS.md) support provider fallback, file scopes, permissions, plugins, workflows and OAuth for remote MCP. GitHub draft creation and advisory reviews are opt-in.
 
@@ -256,16 +250,15 @@ jobs:
     env:
       TAG: ${{ needs.build.outputs.tag }}
     steps:
-      - name: Check public Linux, macOS and VSIX assets
+      - name: Check public Linux, VSIX and SDK assets
         run: |
           set -euo pipefail
           base="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
           curl --retry 5 --retry-all-errors -fsSL "$base/SHA256SUMS" -o SHA256SUMS
-          for name in Cogbot-Linux-x64.tar.gz Cogbot-macOS-arm64.zip Cogbot.vsix "cogbot_sdk-${TAG#v}-py3-none-any.whl" "cogbot-sdk-${TAG#v}.tgz"; do
+          for name in Cogbot-Linux-x64.tar.gz Cogbot.vsix "cogbot_sdk-${TAG#v}-py3-none-any.whl" "cogbot-sdk-${TAG#v}.tgz"; do
             curl --retry 5 --retry-all-errors -fsSL "$base/$name" -o "$name"
             awk -v name="$name" '$2 == name' SHA256SUMS | sha256sum -c -
           done
-          unzip -tq Cogbot-macOS-arm64.zip
           unzip -tq Cogbot.vsix
           tar -xzf Cogbot-Linux-x64.tar.gz
           test "$(Cogbot/resources/engine/CogbotEngine --version)" = "Cogbot ${TAG#v}"
