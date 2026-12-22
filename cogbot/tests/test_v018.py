@@ -105,6 +105,11 @@ class LocalAPI(unittest.TestCase):
         result = client.prompt(client.create(), "rename old", "code")
         self.rejected(403, client.apply, result, confirm=True)
         self.assertIn("old", self.lib.read_text())
+        moved = self.repo.rename(self.repo.with_name("Moved project"))
+        self.rejected(409, client.prompt, result, "pending")
+        client.discard(result)
+        self.rejected(502, client.prompt, client.get(result), "missing project")
+        moved.rename(self.repo)
 
     def test_batch_approval_and_replay(self):
         c = self.start("--allow-apply")

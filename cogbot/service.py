@@ -303,8 +303,9 @@ def detach(opts):
             cmd.append("--" + name.replace("_", "-"))
     flags = (dict(creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
              if os.name == "nt" else dict(start_new_session=True))
+    # Keep the launch directory movable on Windows. The workspace path is absolute.
     proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                            stderr=subprocess.DEVNULL, **flags)
+                            stderr=subprocess.DEVNULL, cwd=Path(sys.executable).resolve().parent, **flags)
     with proc.stdout:
         ready = proc.stdout.readline(2048)
     if not ready:

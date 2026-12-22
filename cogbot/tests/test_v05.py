@@ -164,6 +164,7 @@ class Fixture(unittest.TestCase):
             self.chat.handle("/fix")
 
     def test_lsp_overlay_utf16_and_opt_in(self):
+        self.addCleanup(lsp.close)
         script = self.home / "fake_server.py"
         script.write_text('''import json,sys
 def reply(i,r):
