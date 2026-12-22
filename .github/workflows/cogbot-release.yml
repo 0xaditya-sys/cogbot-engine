@@ -37,7 +37,10 @@ permissions:
   contents: read
 jobs:
   desktop:
+    needs: build
     uses: ./.github/workflows/cogbot-dashboard.yml
+    with:
+      verify_macos_installer: true
   build:
     if: github.repository == '0xaditya-sys/cogbot-engine'
     runs-on: ubuntu-latest
@@ -66,7 +69,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-15]
+        os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 18
     env:

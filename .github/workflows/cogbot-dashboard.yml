@@ -4,6 +4,10 @@ on:
     branches: [cogbot-v0.14]
     paths: ['cogbot/**', '.github/workflows/cogbot-dashboard.yml']
   workflow_call:
+    inputs:
+      verify_macos_installer:
+        type: boolean
+        default: false
   workflow_dispatch:
 permissions:
   contents: read
@@ -75,7 +79,7 @@ jobs:
   native:
     name: desktop (${{ matrix.platform }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 38
     strategy:
       fail-fast: false
       matrix:
@@ -96,6 +100,19 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+      - name: Download the exact release bundle for macOS verification
+        if: matrix.platform == 'darwin' && inputs.verify_macos_installer
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: package
+          path: release-out
+      - name: Verify managed macOS install, upgrade, rollback and removal before packaging
+        if: matrix.platform == 'darwin' && inputs.verify_macos_installer
+        timeout-minutes: 18
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          PYTHONUTF8: "1"
+        run: python3 -I cogbot/release/test_install.py
       - name: Build the portable engine and native Electron package
         run: |
           set -euo pipefail
