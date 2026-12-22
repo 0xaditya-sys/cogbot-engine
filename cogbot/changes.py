@@ -112,6 +112,13 @@ class Changes:
         from .refactor import orphaned
         if not work.edits:
             return []
+        if policy := getattr(self.opts, "policy", None):
+            from .agents import check_paths
+            from .contracts import findings
+            check_paths(policy, {}, work.edits)
+            issues = findings(work)
+            if issues:
+                raise ValueError(issues[0])
         validate_snapshot(work, self.opts)
         problems = orphaned(work)
         if problems:

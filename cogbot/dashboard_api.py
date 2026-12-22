@@ -8,7 +8,7 @@ import secrets
 import threading
 
 from .terminal import Terminal
-from . import review
+from . import review, agents
 from . import contracts, extensions, pull_requests, project
 from . import __version__, changes, issues, jobs, providers, runner, sessions, shell
 
@@ -133,7 +133,12 @@ class Dashboard:
             display = ""
         info = project.analyze(w.base)
         detected = [cmd[-1] if cmd[:2] == ["/bin/sh", "-ec"] else shlex.join(cmd) for cmd in info["checks"]]
-        return dict(test=display, detected=detected, options=project.options(o), frameworks=info["frameworks"], architecture=info["architecture"],
+        try:
+            config = agents.config(w.root, o)
+        except (ValueError, OSError):
+            config = {}
+        return dict(agents=sorted(config.get("agents", {})), workflows=sorted(config.get("workflows", {})),
+                    agent=getattr(o, "agent", None), test=display, detected=detected, options=project.options(o), frameworks=info["frameworks"], architecture=info["architecture"],
                     interrupted=s.changes.journal(w).is_file(), commands=self.commands, verification=self.verification, comments=self.notes(w),
                     rev=self.revision, project=w.root.name, root=str(w.root), version=__version__,
                     git=w.git, branch=changes.branch(w), remote=remote(w),
@@ -201,9 +206,16 @@ class Dashboard:
         text = data.get("text", "")
         if not isinstance(text, str) or len(text) > 2 * 1024 * 1024 or sessions.sensitive(text, o):
             raise ValueError("Invalid, oversized or sensitive input.")
-        if action in {"model", "models", "new", "refresh", "issue", "collect", "start", "continue"} and w.edits:
+        if action in {"agent", "workflow", "model", "models", "new", "refresh", "issue", "collect", "start", "continue"} and w.edits:
             raise ValueError("Review and apply or discard pending edits first.")
-        if action == "ask":
+        if action == "agent":
+            agents.select(o, w.root, text)
+            s.reset()
+            return "Active agent " + text
+        elif action == "workflow":
+            agents.workflow(s, text)
+            return "Workflow completed. Review any pending changes."
+        elif action == "ask":
             mode = data["mode"]
             if mode not in {"code", "plan", "review"} or not text.strip():
                 raise ValueError("Choose a mode and enter a request.")

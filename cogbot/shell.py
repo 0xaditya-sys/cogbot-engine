@@ -16,6 +16,9 @@ from .tools import Tools
 from .workspace import Workspace, safe_display, SECRET
 
 HELP = """
+  /agents  /agent NAME      List or select a configured coding agent
+  /workflow NAME TASK       Run a project workflow as one proposal
+  /remote [login NAME|logout NAME]  Manage remote MCP connections
   /commands  /use NAME TEXT List or invoke personal workflow commands
   /settings                 Choose provider, API key, model and local port
   /providers                Show provider and key status
@@ -283,7 +286,26 @@ class Session:
             raise ValueError("Review pending edits with /apply or /discard before changing connections.")
         if cmd in ("/sessions", "/resume", "/delete-session", "/history", "/fork") and getattr(opts, "no_save", False):
             raise ValueError("Session storage disabled by --no-save.")
-        if cmd in ("/commands", "/use"):
+        if cmd in ("/agents", "/agent", "/workflow", "/remote"):
+            from . import agents
+            if cmd == "/agents":
+                config = agents.config(self.work.root, opts)
+                for section in ("agents", "skills", "workflows", "plugins", "remotes"):
+                    print(section, ", ".join(sorted(config.get(section, {}))) or "none")
+            elif cmd == "/agent":
+                if self.work.edits:
+                    raise ValueError("Resolve the proposal before switching agents.")
+                agents.select(opts, self.work.root, arg)
+                self.reset()
+                print("Active agent", arg)
+            elif cmd == "/workflow":
+                print(safe_display(agents.workflow(self, arg)))
+                if self.work.edits:
+                    show_diff(self.work)
+            else:
+                from .remote import manage
+                print(manage(opts, arg))
+        elif cmd in ("/commands", "/use"):
             from . import extensions
             if cmd == "/commands":
                 commands = extensions.commands(opts)

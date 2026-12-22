@@ -1,0 +1,70 @@
+name: Cogbot repository automation
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        type: choice
+        options: [pr-review, draft]
+        required: true
+      number:
+        type: string
+        required: true
+      publish:
+        type: boolean
+        default: false
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+concurrency:
+  group: cogbot-integration-${{ github.event.pull_request.number || inputs.number }}-${{ inputs.operation || 'pr-review' }}
+  cancel-in-progress: false
+jobs:
+  review:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.operation == 'pr-review' && github.ref_name == github.event.repository.default_branch) ||
+      (github.event_name == 'pull_request' && vars.COGBOT_AUTO_REVIEW == 'true' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.ref == github.event.repository.default_branch && !github.event.pull_request.draft)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          persist-credentials: false
+      - name: Review patches from GitHub against trusted base files
+        env:
+          NUMBER: ${{ github.event.pull_request.number || inputs.number }}
+          PUBLISH: ${{ github.event_name == 'pull_request' || inputs.publish }}
+          GH_TOKEN: ${{ github.token }}
+          COGBOT_PROVIDER: ${{ vars.COGBOT_PROVIDER }}
+          COGBOT_MODEL: ${{ vars.COGBOT_MODEL }}
+          COGBOT_MODEL_KEY: ${{ secrets.COGBOT_MODEL_KEY }}
+        run: python -I cogbot/release/automation.py pr-review
+  draft:
+    if: github.event_name == 'workflow_dispatch' && inputs.operation == 'draft' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: docker pull python:3.12-slim
+      - name: Propose an issue fix after Docker verification
+        env:
+          NUMBER: ${{ inputs.number }}
+          PUBLISH: ${{ inputs.publish }}
+          GH_TOKEN: ${{ github.token }}
+          COGBOT_PROVIDER: ${{ vars.COGBOT_PROVIDER }}
+          COGBOT_MODEL: ${{ vars.COGBOT_MODEL }}
+          COGBOT_MODEL_KEY: ${{ secrets.COGBOT_MODEL_KEY }}
+          COGBOT_TEST: ${{ vars.COGBOT_TEST }}
+        run: python -I cogbot/release/automation.py draft

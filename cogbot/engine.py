@@ -82,6 +82,13 @@ def chat_step(endpoint, key, model, system, messages, schemas, emit=None, meter=
 
 def portable(tools, opts, task):
     limit_tools(tools, opts, task)
+    if getattr(opts, "policy", None):
+        from .agents import run
+        return run(tools, opts, task, _turn)
+    return _turn(tools, opts, task)
+
+
+def _turn(tools, opts, task):
     endpoint, key = route(opts.provider, opts.port, getattr(opts, "keys", None))
     from .media import content
     claude = opts.provider == "anthropic"
@@ -90,9 +97,10 @@ def portable(tools, opts, task):
     messages = [*history, {"role": "user", "content": content(ground(tools.work, task), items, claude)}]
     step = claude_step if claude else chat_step
     prior = tools.work.edits.copy()
+    system = instructions(opts.mode) + "\n" + getattr(opts, "policy", {}).get("prompt", "")
     retried = False
     for turn in range(opts.steps):
-        reply, text, calls = step(endpoint, key, opts.model, instructions(opts.mode) + context(tools.work, task),
+        reply, text, calls = step(endpoint, key, opts.model, system + context(tools.work, task),
                                   messages, list(tools.schemas.values()), getattr(opts, "emit", None), getattr(opts, "usage", None))
         if not calls:
             if not isinstance(text, str) or not text.strip():

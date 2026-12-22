@@ -61,11 +61,15 @@ class Tools:
 
     def call(self, name, args):
         timeline = getattr(self, "timeline", None)
-        if not timeline:
+        def dispatch():
+            if policy := getattr(self, "policy", None):
+                return policy.call(self, name, args)
             return self._call(name, args)
+        if not timeline:
+            return dispatch()
         row = timeline.start(name, args)
         try:
-            result = self._call(name, args)
+            result = dispatch()
             payload = json.loads(result)
         except BaseException:
             timeline.finish(row, "Tool interrupted", True)

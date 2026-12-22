@@ -20,7 +20,7 @@ def main(argv=None):
     saved_provider, saved_model, saved_port = settings.load()
     parser = argparse.ArgumentParser(prog="cogbot", description="Start an interactive project session, or run a single task.")
     parser.add_argument("--version", action="version", version=f"Cogbot {__version__}")
-    parser.add_argument("mode", nargs="?", choices=["web", "desktop", "tui", "acp", "serve", "check", "plan", "review", "code", "providers",
+    parser.add_argument("mode", nargs="?", choices=["web", "desktop", "tui", "acp", "serve", "tunnel", "draft", "pr-review", "check", "plan", "review", "code", "providers",
                     "setup", "doctor", "version", "update", "rollback", "uninstall"])
     parser.add_argument("task", nargs="?")
     parser.add_argument("--repo", type=Path, default=Path.cwd())
@@ -38,6 +38,8 @@ def main(argv=None):
     parser.add_argument("--image", default=IMAGE, help="Installed Linux Docker image with sh and tar.")
     parser.add_argument("--plain", action="store_true", help="Use simple line-based input and output.")
     parser.add_argument("--access", choices=("files", "ask"), help="Limit model tools to files or allow approved actions.")
+    parser.add_argument("--publish", action="store_true", help="Publish a verified draft PR or advisory review.")
+    parser.add_argument("--agent", help="Named project or personal agent profile.")
     parser.add_argument("--steps", type=int, default=18)
     parser.add_argument("--test-timeout", type=int, default=300, help="Seconds per verification command.")
     parser.add_argument("--task-minutes", type=int, default=120)
@@ -48,15 +50,20 @@ def main(argv=None):
     runtime.add_argument("--runtime", choices=["full", "portable"], default="full",
                          type=lambda name: "full" if name == "hermes" else name)
     runtime.add_argument("--lite", action="store_const", dest="runtime", const="portable",
-                         help="Use the standalone runner without Cogbot or project memory.")
+                         help="Use the portable runtime without project memory.")
     parser.add_argument("--test", nargs=argparse.REMAINDER, help="Last option. Test executable followed by arguments.")
     parser.add_argument("--include-untracked", action="store_true", help="Also read untracked, non-ignored files in Git projects.")
     parser.add_argument("--yes", action="store_true", help="Confirm uninstall without a prompt.")
     opts = parser.parse_args(argv)
     if opts.runtime == "full":
         opts.runtime = "hermes"
+    if opts.publish and opts.mode not in ("draft", "pr-review"):
+        parser.error("--publish requires draft or pr-review.")
     if opts.mode != "serve" and (opts.background or opts.allow_apply):
         parser.error("--background and --allow-apply require serve.")
+    if opts.mode == "tunnel":
+        from .remote import tunnel
+        return tunnel(opts.task, opts.listen_port)
     opts.access = opts.access or onboarding.access()
     if opts.mode in ("version", "update", "rollback", "uninstall"):
         if opts.task:
@@ -88,15 +95,21 @@ def main(argv=None):
             opts.model = saved_model
         if opts.port is None:
             opts.port = saved_port
+    if opts.agent:
+        from .agents import select
+        select(opts, Workspace(opts.repo, opts.include_untracked).root, opts.agent)
     if opts.model and not settings.valid_id(opts.model):
         parser.error("Invalid model ID.")
     if not 1 <= opts.steps <= 100:
         parser.error("--steps must be between 1 and 100.")
     if opts.resume and (opts.mode not in (None, "web", "desktop", "tui") or opts.no_save):
         parser.error("--resume requires interactive mode with session storage.")
+    if opts.mode in ("draft", "pr-review"):
+        from .forge import run
+        return run(opts)
     if opts.mode == "serve":
-        if opts.task or opts.test is not None or not 0 <= opts.listen_port <= 65535:
-            parser.error("Use serve with --repo PATH and an optional --listen-port.")
+        if opts.task or opts.test in ([], ["auto"]) or opts.sandbox != "docker" or not 0 <= opts.listen_port <= 65535:
+            parser.error("Use serve with --repo PATH, optional --listen-port and an explicit Docker test command.")
         from .service import serve
         return serve(opts)
     if opts.mode in ("tui", "acp"):

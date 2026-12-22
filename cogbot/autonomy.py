@@ -194,6 +194,8 @@ def assess(text, rows, work):
 def infer(work, opts, mode, prompt, goal):
     local = copy(opts)
     local.mode, local.history, local.emit = mode, [], None
+    local.route_mode = "review" if mode == "plan" and prompt.startswith(REVIEW) else mode
+    local.service = getattr(opts, "service", False)
     if mode == "plan" and prompt.startswith(REVIEW) and getattr(opts, "review_model", ""):
         local.model = opts.review_model
         if hasattr(opts, "usage"):
@@ -227,6 +229,7 @@ def infer(work, opts, mode, prompt, goal):
         local.retry_goal = goal
     tools = Tools(work, mode)
     tools.timeline = getattr(opts, "timeline", None)
+    tools.quiet = local.service
     tools.restrict()
     tools.guard_tests = tuple(opts.test or ("<no-command>",))
     run = engine.hermes if opts.runtime == "hermes" else engine.portable
@@ -543,3 +546,43 @@ def execute(work, opts, state, save, stop):
     state.update(best[1])
     work.edits = state["edits"].copy()
     checkpoint("needs-review")
+
+
+def verified(work, opts, goal, progress, check, parallel=False):
+    """Run the same plan/repair/review loop for API clients and CI without publishing files."""
+    import time
+    config = project.options(opts)
+    if not opts.test or opts.test == ["auto"] or work.sandbox != "docker" or work.edits:
+        raise ValueError("Start with a clean proposal and an explicit Docker test command.")
+    if sessions.sensitive([goal, opts.test], opts):
+        raise ValueError("Sensitive task or test command.")
+    deadline = time.monotonic() + config["task_minutes"] * 60
+    work.test_timeout = config["test_timeout"]
+    state = dict(options=config, parallel=parallel, goal=goal, requirements=requirements(goal),
+                 plan=[], cursor=0, review=[], test=None, issues=[], edits={})
+
+    def stop():
+        check()
+        if time.monotonic() >= deadline:
+            raise ValueError("Autonomous task exceeded its time budget.")
+
+    def report():
+        progress(dict(phase=state["status"], step=state["cursor"], total=len(state["plan"]),
+                      checks=state.get("suite_runs", 0), files=sorted(work.edits)))
+
+    original = work.moves.copy()
+    try:
+        execute(work, opts, state, report, stop)
+        stop()
+        review = state["review"]
+        if (state["status"] != "ready" or state["test"] != 0 or state["edits"] != work.edits
+                or not work.edits or state["issues"] or len(review) != len(state["requirements"])
+                or any(not row["met"] for row in review) or checks(work, goal)
+                or any(runner.protected(p, opts.test) for p in work.edits if p in work.base)
+                or sessions.sensitive([review, work.edits], opts)):
+            raise ValueError("No fully verified proposal. Inspect requirements, tests and cross-file findings.")
+        return state
+    except BaseException:
+        work.edits.clear()
+        work.moves = original
+        raise

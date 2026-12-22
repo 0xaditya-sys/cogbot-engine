@@ -32,6 +32,10 @@ def route(provider, port=None, keys=None):
     return endpoint, key
 
 
+class Unavailable(RuntimeError):
+    """Transient provider outage. Eligible for explicitly configured fallback."""
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         raise RuntimeError("Refused provider redirect.")
@@ -70,9 +74,10 @@ def exchange(base, key, path, body=None, *, claude=False, emit=None, meter=None)
             429: "Check usage limits or retry later.", 404: "Check the model ID or local server.",
             400: "Check tool support and context size. Try /clear.",
         }.get(exc.code, "Check provider availability and model access.")
-        raise RuntimeError(f"Provider HTTP {exc.code}. {hint}") from None
+        error = Unavailable if exc.code in (408, 429, 500, 502, 503, 504) else RuntimeError
+        raise error(f"Provider HTTP {exc.code}. {hint}") from None
     except (OSError, HTTPException):
-        raise RuntimeError(f"Could not connect to {base}. Check the server and network.") from None
+        raise Unavailable(f"Could not connect to {base}. Check the server and network.") from None
     except ValueError:
         raise RuntimeError("Invalid JSON response from provider.") from None
 

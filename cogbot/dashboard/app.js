@@ -113,6 +113,10 @@ function palette(commands=false) {
     const list=actions.filter(([,title])=>matches(title)).map(([act,title,img])=>button(act,icon(img)+title,""));
     const custom=Object.entries(state.commands).filter(([name])=>matches(name)).map(([name,c])=>
       button("custom",icon("auto")+esc(name)+" · "+esc(c.mode),"",'data-id="'+esc(name)+'"'));
+    for (const group of ["agent","workflow"]) {
+      for(const name of state[group+"s"].filter(matches))
+        custom.push(button(group,icon("layers")+esc(name)+" · "+group,"",'data-id="'+esc(name)+'"'));
+    }
     const files=state.files.filter(matches).slice(0,30).map(path=>button("openFile",icon("files")+'<span class="truncate">'+esc(path)+'</span>',"",'data-id="'+esc(path)+'"'));
     const rows=commands?[...custom,...list,...threads,...files]:[...threads,...custom,...list,...files];
     $("results").innerHTML=rows.join("")||"<p>No matching items</p>";
@@ -327,7 +331,7 @@ function modal(title,content,buttons) {
   if (!$("dialog").open) $("dialog").showModal();
 }
 function settings() {
-  modal("Settings",'<p>Cogbot '+esc(state.version)+' · '+esc(state.runtime)+' runtime · '+(state.private?"Memory only":"Local chat history")+'</p>'+
+  modal("Settings",'<p>Cogbot '+esc(state.version)+' · '+esc(state.runtime)+(state.agent?" · Agent "+esc(state.agent):"")+" · "+(state.private?"Memory only":"Local chat history")+'</p>'+
     '<label for="provider">Provider</label><select id="provider">'+Object.keys(state.providers).map(p=>
     '<option '+(p===state.provider?"selected":"")+'>'+esc(p)+'</option>').join("")+'</select>'+
     '<div id="local"><label for="port">Local port</label><input id="port" type="number" min="1" max="65535"></div>'+
@@ -909,6 +913,15 @@ async function action(name,id) {
   if (busy && ["read","create","stage","revert","apply","discard","choose"].includes(name))
     return toast("Wait for the current action to finish.");
   switch(name) {
+    case "agent":
+    case "workflow": {
+      if (dirty||busy||state.edits.length) return toast("Resolve current edits first.");
+      const value=$("prompt").value.trim();
+      if (name==="workflow"&&!value) return toast("Enter a task in the composer first.");
+      $("dialog").close();
+      await run(name,{text:name==="agent"?id:id+" "+value});
+      return;
+    }
     case "custom": {
       if (dirty||busy) return toast("Finish your current action or stage your edits.");
       const {mode:next,prompt}=state.commands[id];

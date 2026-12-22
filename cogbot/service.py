@@ -11,7 +11,7 @@ import subprocess
 import sys
 import threading
 
-from . import __version__, contracts, engine, providers, sessions
+from . import __version__, autonomy, contracts, engine, jobs, providers, sessions
 from .activity import Timeline
 from .changes import Changes
 from .tools import Tools
@@ -32,6 +32,7 @@ class Session:
     history: list = field(default_factory=list)
     proposal: dict | None = None
     work: Workspace | None = None
+    snapshot: list | None = None
 
     def view(self):
         return dict(id=self.id, revision=self.revision, proposal=self.proposal)
@@ -39,7 +40,7 @@ class Session:
     def resolve(self, decision):
         if self.history:
             self.history[-1]["content"] += "\n[Cogbot: proposal " + decision + ".]"
-        self.proposal = self.work = None
+        self.proposal = self.work = self.snapshot = None
         self.revision += 1
 
 
@@ -71,8 +72,11 @@ class Service(ThreadingHTTPServer):
         task, mode = data.get("text"), data.get("mode", "plan")
         if session.proposal:
             raise Problem(409, "Apply or discard the pending proposal first.")
-        if mode not in ("plan", "review", "code") or not isinstance(task, str) or not task.strip():
+        if mode not in ("plan", "review", "code", "auto", "parallel") or not isinstance(task, str) or not task.strip():
             raise Problem(400, "Provide text and a plan, review or code mode.")
+        autonomous = mode in ("auto", "parallel")
+        if autonomous and (not self.opts.test or len(task) > 8000):
+            raise Problem(409, "Auto requires a server-side Docker test command and a goal under 8001 characters.")
         opts = copy.copy(self.opts)
         if not opts.model:
             raise Problem(409, "Restart with --model ID.")
@@ -100,16 +104,27 @@ class Service(ThreadingHTTPServer):
         try:
             event("start", dict(id=session.id, revision=session.revision, mode=mode))
             work = self.workspace()
-            tools = Tools(work, mode)
+            work.image = opts.image
+            tools = Tools(work, "code" if autonomous else mode)
             tools.quiet = True
             tools.timeline = Timeline(opts, activity)
             opts.emit = None if opts.no_stream else progress
             check()
-            answer = engine.portable(tools, opts, task)
+            snapshot = jobs.snapshot(work) if autonomous else None
+            if autonomous:
+                opts.timeline, opts.service = tools.timeline, True
+                try:
+                    state = autonomy.verified(work, opts, task, lambda row: event("phase", row), check,
+                                              parallel=mode == "parallel")
+                except ValueError:
+                    raise Problem(422, "Autonomous verification failed. No edits retained.") from None
+                answer = jobs.describe(dict(state, id=session.id))
+            else:
+                answer = engine.portable(tools, opts, task)
             check()
             proposal = None
             if work.edits:
-                if mode != "code":
+                if mode != "code" and not autonomous:
                     raise Problem(403, "Read-only turn.")
                 proposal = dict(files=sorted(work.edits), deleted=sorted(
                     p for p, value in work.edits.items() if value is None),
@@ -124,6 +139,7 @@ class Service(ThreadingHTTPServer):
             with self.state:
                 check()
                 session.history = history
+                session.snapshot = snapshot
                 session.proposal = proposal
                 session.work = work if proposal else None
                 session.revision += 1
@@ -165,6 +181,9 @@ class Service(ThreadingHTTPServer):
                 return dict(stopped=True)
             if method == "GET" and path == "/v1/models":
                 return dict(models=providers.model_ids(self.opts.provider, self.opts.port, self.opts.keys))
+            if path == "/v1/sessions" and method == "GET":
+                return dict(sessions=[dict(id=s.id, revision=s.revision, pending=bool(s.proposal))
+                                      for s in self.sessions.values()])
             if path == "/v1/sessions" and method == "POST":
                 if len(self.sessions) >= 8:
                     raise Problem(409, "Close a session first.")
@@ -193,6 +212,8 @@ class Service(ThreadingHTTPServer):
                 if session.proposal["findings"]:
                     raise Problem(409, "Resolve cross-file findings before applying.")
                 try:
+                    if session.snapshot and jobs.snapshot(self.workspace()) != session.snapshot:
+                        raise Problem(409, "Workspace changed since verification. Run the task again.")
                     Changes(self.opts).apply(session.work)
                 except (ValueError, OSError, subprocess.SubprocessError):
                     raise Problem(409, "Apply blocked. Check workspace changes or recovery state.") from None
@@ -295,12 +316,16 @@ def detach(opts):
         cmd.extend(["-I", "-X", "utf8", str(entry)])
     cmd.extend(["serve", "--lite", "--repo=" + str(opts.repo.resolve()), "--provider=" + opts.provider,
                 "--steps=" + str(opts.steps), "--listen-port=" + str(opts.listen_port)])
-    for name in ("port", "model"):
+    for name in ("port", "model", "agent"):
         if getattr(opts, name) is not None:
             cmd.append("--" + name + "=" + str(getattr(opts, name)))
     for name in ("no_save", "no_stream", "include_untracked", "allow_apply"):
         if getattr(opts, name):
             cmd.append("--" + name.replace("_", "-"))
+    for name in ("image", "rounds", "context_chars", "test_timeout", "task_minutes", "review_model"):
+        cmd.append("--" + name.replace("_", "-") + "=" + str(getattr(opts, name)))
+    if opts.test:
+        cmd.extend(["--test", *opts.test])
     flags = (dict(creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
              if os.name == "nt" else dict(start_new_session=True))
     # Keep the launch directory movable on Windows. The workspace path is absolute.

@@ -58,8 +58,11 @@ def snapshot(work):
 
 
 def settings(work, opts):
-    return [*sessions.connection(opts), opts.runtime, work.sandbox, work.image,
-            sessions.digest(json.dumps(opts.test or []))]
+    values = [*sessions.connection(opts), opts.runtime, work.sandbox, work.image,
+              sessions.digest(json.dumps(opts.test or []))]
+    if getattr(opts, "policy", None):
+        values.append(sessions.digest(json.dumps(opts.policy, sort_keys=True)))
+    return values
 
 
 def save(target, state, opts):
@@ -229,7 +232,7 @@ def run(work, opts, target, state):
 def launch(work, opts, target):
     # Pass only the chosen in-memory key through an anonymous pipe. No key in argv or task JSON.
     args = {k: getattr(opts, k) for k in ("model", "port", "provider", "runtime", "include_untracked", "test", "steps")}
-    args.update(project.options(opts))
+    args.update(project.options(opts), agent=getattr(opts, "agent", None))
     args.update(repo=str(work.root), image=work.image, key=opts.keys.session.get(opts.provider),
                 task_id=target.stem, checkpoint=sessions.digest(target.read_text(encoding="utf-8")))
     entry = Path(sys.argv[0]).resolve()
@@ -259,6 +262,9 @@ def worker():
     work.image = opts.image
     from .native import profile
     work._index.catalog.folder = profile(work.root) / "index"
+    if getattr(opts, "agent", None):
+        from .agents import select
+        select(opts, work.root, opts.agent)
     target = path(work, opts.task_id)
     with exclusive(target):
         if sessions.digest(target.read_text(encoding="utf-8")) != opts.checkpoint:
