@@ -10,6 +10,7 @@ assert.throws(() => new Cogbot({ url: "https://example.org", token: "" }));
 assert.equal((await client.status()).allowApply, true);
 assert.deepEqual(await client.models(), ["fixture"]);
 const initial = await client.create();
+assert.equal((await client.sessions())[0].id,initial.id);
 const events = [];
 const result = await client.prompt(initial, "rename old", "code", e => events.push(e));
 assert.deepEqual(events.map(e => e.name), ["start", "tool", "tool", "progress"]);

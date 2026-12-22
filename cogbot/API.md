@@ -1,6 +1,6 @@
-# Local API and SDKs · v0.18 preview 1
+# Local API and SDKs · v0.18.0
 
-Use this branch to integrate Cogbot with a trusted local tool. The Python and TypeScript clients ship as [Python source](sdk.py) and [TypeScript source](sdk.ts). Distribution through package registries is pending.
+Install the [Python wheel](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.18.0/cogbot_sdk-0.18.0-py3-none-any.whl) with pip or the [Node package](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.18.0/cogbot-sdk-0.18.0.tgz) with npm. Import Cogbot from `cogbot_sdk` in Python or `cogbot-sdk` in TypeScript. Source examples below use the [Python](sdk.py) and [TypeScript](sdk.ts) modules directly from a checkout.
 
 ## Start a server
 
@@ -17,7 +17,7 @@ The first stdout line is a JSON object containing `url`, `token` and `pid`. Keep
 - Add `--background` to detach after startup. Retain the startup JSON in memory to shut down the server. Use Ctrl+C in foreground mode or the authenticated shutdown endpoint when idle.
 - By default a client can request proposals and discard them. To enable writing, the operator must start with `--allow-apply`. Clients with the token can then approve changes, so grant it only to trusted programs. Build a human review step into the client.
 - Each session keeps bounded conversation history and one pending proposal in memory. Restarting loses both. Applied changes normally create a local undo checkpoint. With `--no-save` there is no persistent undo or crash journal.
-- This preview runs the portable file tools. It cannot execute shell commands or tests. Inspect the diff, run project checks separately and use version control.
+- Normal turns have portable file tools only. Autonomous modes can run the fixed Docker tests authorized at server startup. Clients cannot supply arbitrary shell commands.
 
 ## Python
 
@@ -67,7 +67,7 @@ export async function review(connection: Connection) {
 }
 ```
 
-The two clients expose `status`, `models`, `create`, `get`, `prompt`, `cancel`, `apply`, `discard`, `close` and `shutdown`. TypeScript uses `await client.apply(turn, true)` for reviewed proposals. Both clients raise `CogbotError` with a numeric `status` on API errors.
+The two clients also expose `status`, `models`, `create`, `get`, `prompt`, `cancel`, `apply`, `discard`, `close` and `shutdown`. TypeScript uses `await client.apply(turn, true)` for reviewed proposals. Both clients raise `CogbotError` with a numeric `status` on API errors.
 
 ## HTTP contract
 
@@ -77,6 +77,7 @@ Send `Authorization: Bearer TOKEN` on every request. For POST and DELETE send a 
 | --- | --- | --- |
 | GET /v1/status | | Version, provider, model, allowApply and active session ID or null |
 | GET /v1/models | | models array from the configured provider |
+| GET /v1/sessions | | List of session IDs, revisions and pending flags under sessions |
 | POST /v1/sessions | | Session with id, revision 0 and null proposal |
 | GET /v1/sessions/{id} | | Current session and pending proposal |
 | POST /v1/sessions/{id}/prompt | revision, text, optional mode | Updated session plus answer |
@@ -86,9 +87,17 @@ Send `Authorization: Bearer TOKEN` on every request. For POST and DELETE send a 
 | DELETE /v1/sessions/{id} | revision | closed true, pending proposal discarded |
 | POST /v1/shutdown | | stopped true |
 
-Choose `plan` (default), `review` or `code`. Only code can stage edits. A proposal contains `files`, `deleted`, `diff` and `findings`. Resolve it before prompting again. Findings block apply. Approval checks edited files and relevant callers, dependencies and tests against the review snapshot. These static checks cannot prove semantic correctness.
+Choose `plan` (default), `review` or `code`. For ordinary turns only code stages edits. A proposal contains `files`, `deleted`, `diff` and `findings`. Resolve it before prompting again. Findings block apply. Approval checks edited files and relevant callers, dependencies and tests against the review snapshot. These static checks cannot prove semantic correctness.
 
 Up to eight sessions share a single workspace. While a turn runs, status and cancellation remain available. Cancellation is cooperative and can wait for the current provider request. Dropping a connection does not guarantee cancellation. Refresh with `get` after a lost response. Never automatically retry approvals. A successful prompt, apply or discard increments the revision.
+
+## Remote and autonomous tasks
+
+On a trusted remote machine run `cogbot serve --lite --background --provider ollama --model YOUR_MODEL --listen-port 8765 --repo /path/to/repo --test python -m unittest discover` with Docker and the selected image already available. This authorizes clients to run that test suite against temporary project snapshots. Add `--allow-apply` before `--test` only if you intend to allow reviewed writes. Keep the startup credentials private.
+
+From your workstation, use `cogbot tunnel dev@box --listen-port 8765` with a previously verified OpenSSH host key. Use the remote startup object with either SDK unchanged. Use `sessions()` to rediscover in-memory sessions and `get` to refresh the selected one. Ending the tunnel leaves the remote process running. Call `shutdown()` to end it.
+
+Use prompt modes `auto` or `parallel` to plan, edit, check, repair and review. A `phase` event gives the current step, total steps, files and suite run count. A failed verification leaves no pending edit. A successful result still requires manual approval, and file or Git changes since verification invalidate it. The test command must be explicit and the server enforces Docker isolation. The Python client defaults to a 300-second socket timeout. Increase it for long suites. Use the same revision to cancel an active turn.
 
 ## Events and errors
 

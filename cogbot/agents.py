@@ -86,7 +86,7 @@ def select(opts, root, name):
     opts.agent = name
     opts.runtime = "portable"
     opts.connections = {}
-    if not opts.model and "default" in routing:
+    if "default" in routing:
         first = routing["default"][0]
         opts.provider, opts.model, opts.port = first["provider"], first["model"], first.get("port")
 

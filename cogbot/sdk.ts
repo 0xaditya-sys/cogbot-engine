@@ -26,7 +26,7 @@ export class CogbotError extends Error {
   }
 }
 
-function path(session: Session) {
+function path(session: Pick<Session, "id">) {
   if (!/^[a-f0-9]{32}$/.test(session.id)) throw new Error("Invalid session ID");
   return "/sessions/" + session.id;
 }
@@ -88,7 +88,7 @@ export class Cogbot {
     return (await this.#request<{ sessions: { id: string; revision: number; pending: boolean }[] }>("GET", "/sessions")).sessions;
   }
   create() { return this.#request<Session>("POST", "/sessions", {}); }
-  get(s: Session) { return this.#request<Session>("GET", path(s)); }
+  get(s: Pick<Session, "id">) { return this.#request<Session>("GET", path(s)); }
   prompt(s: Session, text: string, mode: Mode = "plan", onEvent?: Listener) {
     return this.#request<Result>("POST", path(s) + "/prompt", { revision: s.revision, mode, text }, onEvent);
   }

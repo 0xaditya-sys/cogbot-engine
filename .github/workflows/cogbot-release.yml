@@ -52,6 +52,7 @@ jobs:
       - id: version
         run: |
           python -I cogbot/release/build.py
+          python -I cogbot/release/clients.py
           echo "tag=v$(python -c 'import cogbot; print(cogbot.__version__)')" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -65,7 +66,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-26]
+        os: [windows-latest, ubuntu-latest, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 18
     env:
@@ -161,14 +162,14 @@ jobs:
 
           Extract the full desktop archive into its own folder. Launch Cogbot.exe on Windows, Cogbot on Linux or Cogbot.app on macOS. The Windows app is unsigned. The Mac build is ad hoc signed and has no Apple notarization. SHA256SUMS and GitHub build provenance cover all downloads.
 
-          This release adds split review, reversible hunk selection, saved thread forks, message search, an execution timeline, image and text drops, terminal emulation and desktop background notifications. Automatic updates are opt-in under Settings.
+          Build integrations with the [Python and TypeScript clients]($base/blob/$TAG/cogbot/API.md), stream verified autonomous tasks and resume remote sessions over SSH. [Agent profiles]($base/blob/$TAG/cogbot/INTEGRATIONS.md) support provider fallback, file scopes, permissions, plugins, workflows and OAuth for remote MCP. GitHub draft creation and advisory reviews are opt-in.
 
           Use **cogbot tui** for the full-screen terminal or **cogbot acp** for compatible editors. Install the CLI and run **cogbot setup** before using the VSIX. All proposed file writes require approval. See the [guide]($base/blob/$TAG/cogbot/README.md) for platform limits, supported model connections and Docker setup.
 
           ![Cogbot workspace]($base/releases/download/$TAG/Cogbot-Preview.png)
           EOF
           gh release create "$TAG" release-out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
-            --title "Cogbot $TAG · Desktop, terminal and editor workflows" --notes-file notes.md
+            --title "Cogbot $TAG · Agents, automation and developer tools" --notes-file notes.md
           test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$TAG"
   public-desktop:
     needs: [publish, build]
@@ -236,15 +237,15 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          irm https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.16.0/install.ps1 | iex
-          if ((cogbot version) -ne 'Cogbot 0.16.0') { throw 'Missing previous version' }
+          irm https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.17.0/install.ps1 | iex
+          if ((cogbot version) -ne 'Cogbot 0.17.0') { throw 'Missing previous version' }
           cogbot update
           if ($LASTEXITCODE -ne 0 -or (cogbot version) -ne "Cogbot $($env:EXPECTED.Substring(1))") { throw 'Update failed' }
           $rollback = & cogbot rollback 2>&1
           $status = $LASTEXITCODE
           $rollback | Write-Host
           if ($status -ne 0 -or ($rollback -join " ") -match "not recognized") { throw 'Rollback command failed' }
-          if ((cogbot version) -ne 'Cogbot 0.16.0') { throw 'Rollback failed' }
+          if ((cogbot version) -ne 'Cogbot 0.17.0') { throw 'Rollback failed' }
   public-archives:
     needs: [publish, build]
     runs-on: ubuntu-latest
@@ -257,7 +258,7 @@ jobs:
           set -euo pipefail
           base="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
           curl --retry 5 --retry-all-errors -fsSL "$base/SHA256SUMS" -o SHA256SUMS
-          for name in Cogbot-Linux-x64.tar.gz Cogbot-macOS-arm64.zip Cogbot.vsix; do
+          for name in Cogbot-Linux-x64.tar.gz Cogbot-macOS-arm64.zip Cogbot.vsix "cogbot_sdk-${TAG#v}-py3-none-any.whl" "cogbot-sdk-${TAG#v}.tgz"; do
             curl --retry 5 --retry-all-errors -fsSL "$base/$name" -o "$name"
             awk -v name="$name" '$2 == name' SHA256SUMS | sha256sum -c -
           done

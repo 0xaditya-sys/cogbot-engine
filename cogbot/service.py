@@ -11,7 +11,7 @@ import subprocess
 import sys
 import threading
 
-from . import __version__, autonomy, contracts, engine, jobs, providers, sessions
+from . import __version__, autonomy, changes, contracts, engine, jobs, providers, sessions
 from .activity import Timeline
 from .changes import Changes
 from .tools import Tools
@@ -33,6 +33,7 @@ class Session:
     proposal: dict | None = None
     work: Workspace | None = None
     snapshot: list | None = None
+    head: list | None = None
 
     def view(self):
         return dict(id=self.id, revision=self.revision, proposal=self.proposal)
@@ -40,7 +41,7 @@ class Session:
     def resolve(self, decision):
         if self.history:
             self.history[-1]["content"] += "\n[Cogbot: proposal " + decision + ".]"
-        self.proposal = self.work = self.snapshot = None
+        self.proposal = self.work = self.snapshot = self.head = None
         self.revision += 1
 
 
@@ -104,6 +105,7 @@ class Service(ThreadingHTTPServer):
         try:
             event("start", dict(id=session.id, revision=session.revision, mode=mode))
             work = self.workspace()
+            head = changes.revision(work)
             work.image = opts.image
             tools = Tools(work, "code" if autonomous else mode)
             tools.quiet = True
@@ -139,6 +141,7 @@ class Service(ThreadingHTTPServer):
             with self.state:
                 check()
                 session.history = history
+                session.head = head
                 session.snapshot = snapshot
                 session.proposal = proposal
                 session.work = work if proposal else None
@@ -212,6 +215,8 @@ class Service(ThreadingHTTPServer):
                 if session.proposal["findings"]:
                     raise Problem(409, "Resolve cross-file findings before applying.")
                 try:
+                    if session.head != changes.revision(session.work):
+                        raise Problem(409, "Git revision changed. Run the task again.")
                     if session.snapshot and jobs.snapshot(self.workspace()) != session.snapshot:
                         raise Problem(409, "Workspace changed since verification. Run the task again.")
                     Changes(self.opts).apply(session.work)
