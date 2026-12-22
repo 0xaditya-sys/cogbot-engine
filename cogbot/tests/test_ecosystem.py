@@ -300,8 +300,8 @@ print(json.dumps({'result':data.get('text','').upper()}))
     def test_branding_of_help_status_and_dashboard(self):
         script = str(Path(__file__).resolve().parents[1]/"start.py")
         for args in (["--help"],["--repo",str(self.root),"--plain","--no-save","--runtime","full"]):
-            proc = subprocess.run([sys.executable,"-I",script,*args],input="/status\n/help\n/exit\n",
-                cwd=self.root,capture_output=True,text=True,check=True,
+            proc = subprocess.run([sys.executable,"-I","-X","utf8",script,*args],input="/status\n/help\n/exit\n",
+                cwd=self.root,capture_output=True,encoding="utf-8",check=True,
                 env=dict(os.environ,HOME=str(self.home),USERPROFILE=str(self.home),PYTHONUTF8="1"))
             self.assertNotIn("hermes",(proc.stdout+proc.stderr).lower())
         self.opts.runtime="hermes"
