@@ -16,7 +16,7 @@ The first stdout line is a JSON object containing `url`, `token` and `pid`. Keep
 
 - Add `--background` to detach after startup. Retain the startup JSON in memory to shut down the server. Use Ctrl+C in foreground mode or the authenticated shutdown endpoint when idle.
 - By default a client can request proposals and discard them. To enable writing, the operator must start with `--allow-apply`. Clients with the token can then approve changes, so grant it only to trusted programs. Build a human review step into the client.
-- Each session keeps bounded conversation history and one pending proposal in memory. Restarting loses both. Applied changes normally create a local undo checkpoint. With `--no-save` there is no persistent undo or crash journal.
+- By default, bounded conversation history and one pending proposal per session live in memory. Add `--persist-sessions` for restart recovery. Applied changes normally create a local undo checkpoint. With `--no-save` there is no persistent undo or crash journal.
 - Normal turns have portable file tools only. Autonomous modes can run the fixed Docker tests authorized at server startup. Clients cannot supply arbitrary shell commands.
 
 ## Python
@@ -67,7 +67,7 @@ export async function review(connection: Connection) {
 }
 ```
 
-The two clients also expose `status`, `models`, `create`, `get`, `prompt`, `cancel`, `apply`, `discard`, `close` and `shutdown`. TypeScript uses `await client.apply(turn, true)` for reviewed proposals. Both clients raise `CogbotError` with a numeric `status` on API errors.
+The two clients also expose `status`, `models`, `catalogue`, `capabilities`, `fork`, `select`, `retry`, `create`, `get`, `prompt`, `cancel`, `apply`, `discard`, `close` and `shutdown`. TypeScript uses `await client.apply(turn, true)` for reviewed proposals. Both clients raise `CogbotError` with a numeric `status` on API errors.
 
 ## HTTP contract
 
@@ -76,12 +76,17 @@ Send `Authorization: Bearer TOKEN` on every request. For POST and DELETE send a 
 | Method and path | Body fields | Successful response |
 | --- | --- | --- |
 | GET /v1/status | | Version, provider, model, allowApply and active session ID or null |
+| GET /v1/catalogue | | Model IDs, tool support and context limits where reported |
+| GET /v1/capabilities | | Selected model metadata, including Ollama show data, or null |
 | GET /v1/models | | models array from the configured provider |
 | GET /v1/sessions | | List of session IDs, revisions and pending flags under sessions |
 | POST /v1/sessions | | Session with id, revision 0 and null proposal |
 | GET /v1/sessions/{id} | | Current session and pending proposal |
 | POST /v1/sessions/{id}/prompt | revision, text, optional mode | Updated session plus answer |
 | POST /v1/sessions/{id}/cancel | revision at start of active turn | cancelling true |
+| POST /v1/sessions/{id}/fork | revision | New conversation with a copy of the history and no pending changes |
+| POST /v1/sessions/{id}/select | revision, files | Keep just these paths for further review |
+| POST /v1/sessions/{id}/retry | revision | Recheck and repair an autonomous proposal, with optional SSE |
 | POST /v1/sessions/{id}/apply | revision, confirm set to true | Updated session with proposal cleared |
 | POST /v1/sessions/{id}/discard | revision | Updated session with proposal cleared |
 | DELETE /v1/sessions/{id} | revision | closed true, pending proposal discarded |
@@ -91,13 +96,33 @@ Choose `plan` (default), `review` or `code`. For ordinary turns only code stages
 
 Up to eight sessions share a single workspace. While a turn runs, status and cancellation remain available. Cancellation is cooperative and can wait for the current provider request. Dropping a connection does not guarantee cancellation. Refresh with `get` after a lost response. Never automatically retry approvals. A successful prompt, apply or discard increments the revision.
 
+## Recovery and concurrency
+
+Start with `--persist-sessions --concurrent 2` before the test command. The default is one active turn. Up to four distinct sessions can generate changes concurrently, each with its own overlay. A conflicting request receives HTTP 409. Writes remain exclusive. `status().activeSessions` lists running IDs. Restarted services issue new credentials.
+
+Persistent mode writes local plaintext history, phase checkpoints and diffs under the project profile, up to 4 MiB per session. Only one process can open the same persistent profile at once. Reopen with the same provider, model, project, agent policy, image, tests and task options. Close sessions to delete their records. Do not enable persistence for sensitive work.
+
+Use `fork(session)` to copy a discussion without its pending edits. Use `select(session, files)` to retain only a subset of proposed files. Selection is destructive to the other pending paths. Refresh the diff after every revision. A restored or narrowed autonomous proposal needs `retry(session)` before approval. The retry may make new edits. A stale proposal remains readable and discardable only.
+
+```python
+turn = client.prompt(session, "Rename the fee function and update its callers", "auto")
+proposal = turn["proposal"]
+if proposal and proposal["status"] == "needs-review":
+    print(proposal["blockers"], proposal["test"])
+    turn = client.retry(turn)
+if turn["proposal"]:
+    print(turn["proposal"]["diff"])
+```
+
+A tool capability or context value of `null` means unknown. Metadata comes from the provider. Actual limits may be lower.
+
 ## Remote and autonomous tasks
 
 On a trusted remote machine run `cogbot serve --lite --background --provider ollama --model YOUR_MODEL --listen-port 8765 --repo /path/to/repo --test python -m unittest discover` with Docker and the selected image already available. This authorizes clients to run that test suite against temporary project snapshots. Add `--allow-apply` before `--test` only if you intend to allow reviewed writes. Keep the startup credentials private.
 
-From your workstation, use `cogbot tunnel dev@box --listen-port 8765` with a previously verified OpenSSH host key. Use the remote startup object with either SDK unchanged. Use `sessions()` to rediscover in-memory sessions and `get` to refresh the selected one. Ending the tunnel leaves the remote process running. Call `shutdown()` to end it.
+From your workstation, use `cogbot tunnel dev@box --listen-port 8765` with a previously verified OpenSSH host key. Use the remote startup object with either SDK unchanged. Use `sessions()` to rediscover sessions and `get` to refresh the selected one. Ending the tunnel leaves the remote process running. Call `shutdown()` to end it.
 
-Use prompt modes `auto` or `parallel` to plan, edit, check, repair and review. A `phase` event gives the current step, total steps, files and suite run count. A failed verification leaves no pending edit. A successful result still requires manual approval, and file or Git changes since verification invalidate it. The test command must be explicit and the server enforces Docker isolation. The Python client defaults to a 300-second socket timeout. Increase it for long suites. Use the same revision to cancel an active turn.
+Use prompt modes `auto` or `parallel` to plan, edit, check, repair and review. A `phase` event gives the current step, total steps, files and suite run count. A failed verification can retain a review-only proposal. The server withholds unsafe, sensitive or oversized results. A successful result still requires manual approval, and file or Git changes since verification invalidate it. The test command must be explicit and the server enforces Docker isolation. The Python client defaults to a 300-second socket timeout. Increase it for long suites. Use the same revision to cancel an active turn.
 
 ## Events and errors
 

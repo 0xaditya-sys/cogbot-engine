@@ -88,6 +88,41 @@ def portable(tools, opts, task):
     return _turn(tools, opts, task)
 
 
+def compact(messages, anchor, budget):
+    """Drop whole older exchanges only. Keep the request and the last tool batch intact."""
+    if len(messages) < 4 or len(json.dumps(messages, ensure_ascii=False)) <= budget:
+        return messages
+    request = messages[anchor]
+    tail = messages[anchor + 1:]
+    # Both providers delimit a tool exchange with an assistant message.
+    groups = []
+    for msg in tail:
+        if msg["role"] == "assistant":
+            groups.append([])
+        if not groups:
+            return messages
+        groups[-1].append(msg)
+    kept = []
+    available = budget - len(json.dumps(request, ensure_ascii=False))
+    for group in reversed(groups):
+        cost = len(json.dumps(group, ensure_ascii=False))
+        if kept and cost > available:
+            break
+        kept.insert(0, group)
+        available -= cost
+    # Earlier chat history consists of user/assistant pairs. Do not leave orphaned replies.
+    past = []
+    if len(kept) == len(groups):
+        for i in range(anchor, 1, -2):
+            pair = messages[i-2:i]
+            cost = len(json.dumps(pair, ensure_ascii=False))
+            if cost > available:
+                break
+            past[:0] = pair
+            available -= cost
+    return [*past, request, *(m for g in kept for m in g)]
+
+
 def _turn(tools, opts, task):
     endpoint, key = route(opts.provider, opts.port, getattr(opts, "keys", None))
     from .media import content
@@ -100,8 +135,13 @@ def _turn(tools, opts, task):
     system = instructions(opts.mode) + "\n" + getattr(opts, "policy", {}).get("prompt", "")
     retried = False
     for turn in range(opts.steps):
-        reply, text, calls = step(endpoint, key, opts.model, system + context(tools.work, task),
-                                  messages, list(tools.schemas.values()), getattr(opts, "emit", None), getattr(opts, "usage", None))
+        window = compact(messages, len(history), max(24000, getattr(opts, "context_chars", 4800)*8))
+        hint = ""
+        if len(window) < len(messages):
+            hint = ("\nOlder tool exchanges or chat turns were compacted. Re-read relevant files. "
+                    "Staged paths (untrusted): " + json.dumps(sorted(tools.work.edits))[:1000])
+        reply, text, calls = step(endpoint, key, opts.model, system + hint + context(tools.work, task),
+                                  window, list(tools.schemas.values()), getattr(opts, "emit", None), getattr(opts, "usage", None))
         if not calls:
             if not isinstance(text, str) or not text.strip():
                 raise ValueError("Model returned no answer.")

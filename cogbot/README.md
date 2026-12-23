@@ -4,6 +4,20 @@ The [local API guide](API.md) covers the server, Python and TypeScript clients, 
 
 [Windows x64](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.19.0/Cogbot-Windows-x64.zip) · [Linux x64](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.19.0/Cogbot-Linux-x64.tar.gz) · [Apple Silicon availability](https://github.com/0xaditya-sys/cogbot-engine/releases/tag/v0.19.0) · [VS Code extension](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.19.0/Cogbot.vsix) · [Checksums and provenance](https://github.com/0xaditya-sys/cogbot-engine/releases/tag/v0.19.0)
 
+## New in 0.19
+
+- Auto and Parallel now feed failed checks, relevant symbols and unedited consumers back into repair. When workers introduce a new dependency on each other, Cogbot rolls back that group and retries in order. Long portable conversations drop older tool exchanges as complete units, retaining the task and latest tool results.
+- Configure extra commands in **Project tests → Autonomous task settings**, one per line. From the CLI, repeat `--check` before `--test`. Supply executable names and arguments, with shell-style quoting for spaces. Each check runs separately on a fresh copy of the same proposed changes. Use an image with the necessary tools and dependencies already installed.
+
+```sh
+cogbot --image project-tests --check "python -m compileall -q src" --check "ruff check src" --test python -m pytest -q
+```
+
+- An autonomous task with a configured test suite must pass before its collected result can be applied. To resume a failed attempt, discard the collected copy and run `/continue ID`. Selecting hunks or editing a verified proposal invalidates its approval evidence. Applying a revised proposal requires a new Docker check. A changed project snapshot requires a fresh task.
+- Cross-file checks flag changes that break required fields or simple types in local JSON schema consumers, npm root dependency disagreements in modern package locks, and simple SQL queries that select dropped or renamed columns. These heuristics cover literal references. Use a real migration test for joins, dynamic queries, generated files and database behavior.
+- Use `/lsp auto` to discover installed language servers for the indexed languages. Review the executable paths before allowing on-demand startup on the host. With local saving enabled the symbol catalogue now reuses weighted search vectors by content. The cache contains paths, identifiers and hashed term counts. Use `--no-save` on sensitive projects.
+- The [local service](API.md) supports concurrent sessions, restart recovery, file selection and retries. Model discovery shows reported tool support and context limits when the provider supplies them.
+
 ## Choose a client
 
 - **Windows**. Extract the entire ZIP into a new folder. Open `Cogbot/Cogbot.exe`. The Windows executable is unsigned.

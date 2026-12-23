@@ -236,3 +236,61 @@ class Autonomy(unittest.TestCase):
             w.edit("conftest.py", "", "raise RuntimeError()")
             with self.assertRaises(ValueError):
                 forge.tree_entries(w,self.opts)
+
+    def test_provider_failure_preserves_checked_overlay(self):
+        def interrupted(tools, opts, prompt):
+            if prompt.startswith(autonomy.REVIEW):
+                raise providers.Unavailable("transient provider outage")
+            return self.infer(tools, opts, prompt)
+        with self.api() as c, patch.object(engine,"portable", interrupted):
+            s = c.prompt(c.create(), "Rename old to new", "auto")
+            self.assertEqual(s["proposal"]["status"], "needs-review")
+            self.assertIn("Provider unavailable", str(s["proposal"]["blockers"]))
+            with self.assertRaises(CogbotError):
+                c.apply(s, confirm=True)
+        with self.api() as c:
+            self.assertEqual(c.retry(s)["proposal"]["status"],"verified")
+
+    def test_parallel_new_dependency_rolls_back(self):
+        from cogbot import parallel
+        self.put("a.py", "A = 1\n")
+        self.put("b.py", "B = 2\n")
+        w = Workspace(self.root)
+        steps = [dict(ids=[1], files=["a.py"]),dict(ids=[2], files=["b.py"])]
+        def edit(work, opts, step, context):
+            path = step["files"][0]
+            return {path:"from b import B\nA = B\n" if path=="a.py" else "B = 3\n"}
+        with patch.object(parallel, "editor", edit), self.assertRaisesRegex(parallel.MergeRejected,"New dependency"):
+            parallel.implement(w,self.opts,steps,"task",lambda:None)
+        self.assertFalse(w.edits)
+
+    def test_compaction_keeps_complete_tool_exchanges(self):
+        user = dict(role="user",content="this goal")
+        last = [dict(role="assistant",tool_calls=[{"id":"latest"}]),
+                dict(role="tool",tool_call_id="latest",content="done")]
+        history = [dict(role="user",content="history"),dict(role="assistant",content="reply")]
+        earlier = [dict(role="assistant",tool_calls=[{"id":"first"}]),
+                   dict(role="tool",tool_call_id="first",content="x"*5000)]
+        self.assertEqual(engine.compact([*history,user,*earlier,*last],2,500),[user,*last])
+
+    def test_unrelated_test_cannot_claim_regression(self):
+        w = Workspace(self.root)
+        w.edit("lib.py","return 1","return 2")
+        w.edit("tests/test_new.py","","def test_new(): assert True\n")
+        state = dict(suite_runs=0, baseline={"failures":[]})
+        with patch.object(runner,"verify",return_value=(0,"OK")), self.assertRaises(ValueError):
+            forge.regression(w, self.opts, state)
+        with patch.object(runner,"verify",return_value=(1,"FAILED tests/test_new.py::test_new")) as verify:
+            forge.regression(w,self.opts,state)
+            self.assertEqual(list(verify.call_args.args[0].edits), ["tests/test_new.py"])
+            self.assertIn("lib.py", w.edits)
+
+    def test_benchmark_cohort_and_missing_result(self):
+        from cogbot.bench import pilot
+        manifest = json.loads(pilot.v.FROZEN.read_text())
+        cohort = pilot.cohort(manifest,20)
+        self.assertEqual(len({c["instance_id"] for c in cohort}),20)
+        self.assertEqual(len({c["repo"] for c in cohort}),10)
+        self.assertEqual(sum(c["multiple"] for c in cohort),10)
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
+            pilot.summarize(self.root,20)

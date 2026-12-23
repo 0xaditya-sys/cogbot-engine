@@ -94,6 +94,8 @@ class Service(ThreadingHTTPServer):
         if self.folder:
             data = dict(history=s.history, revision=s.revision, task=s.task, head=s.head,
                         snapshot=s.snapshot, edits=s.work.edits if s.work else {}, proposal=s.proposal)
+            if s.task:
+                data["edits"] = None
             if self.token in json.dumps(data):
                 raise Problem(422, "Sensitive checkpoint withheld.")
             jobs.save(self.folder / (s.id + ".json"), data, self.opts)
@@ -110,6 +112,8 @@ class Service(ThreadingHTTPServer):
             edits = data.pop("edits")
             s = Session(id=path.stem, **data)
             if s.proposal:
+                if s.task:
+                    edits = s.task["edits"]
                 work = self.workspace()
                 if jobs.snapshot(work) == s.snapshot:
                     self.stage(work, edits)
@@ -162,6 +166,8 @@ class Service(ThreadingHTTPServer):
         opts = copy.copy(self.opts)
         if not opts.model:
             raise Problem(409, "Restart with --model ID.")
+        if autonomous and sessions.sensitive(getattr(opts, "check", []), opts):
+            raise Problem(400, "Sensitive verification settings.")
         if len(task) > 100000 or sessions.sensitive(task, opts) or self.token in task:
             raise Problem(400, "Oversized or sensitive prompt.")
         opts.mode, opts.history, opts.usage = mode, list(session.history), Usage(opts)
@@ -198,7 +204,19 @@ class Service(ThreadingHTTPServer):
                     raise Problem(409, "Project changed. Start a fresh task.")
                 self.stage(work, resume["edits"])
 
+            recovery = None
+
             def checkpoint(task_state):
+                nonlocal recovery
+                if task_state["edits"] != work.edits or not work.edits:
+                    return
+                # While testing an experimental repair, preserve the previous reviewed candidate.
+                if (recovery and recovery["status"] == "repairing"
+                        and task_state["status"] in ("checking", "reviewing")):
+                    return
+                if sessions.sensitive(task_state, opts):
+                    raise Problem(422, "Sensitive checkpoint withheld.")
+                recovery = copy.deepcopy(task_state)
                 if self.folder:
                     check()
                     self.save(Session(session.id, session.revision + 1, session.history,
@@ -210,8 +228,15 @@ class Service(ThreadingHTTPServer):
                     state = autonomy.verified(work, opts, task, lambda row: event("phase", row), check,
                                               parallel=mode == "parallel", resume=resume,
                                               checkpoint=checkpoint, retain=True)
+                except providers.Unavailable:
+                    if recovery is None:
+                        raise
+                    check()
+                    self.stage(work, recovery["edits"])
+                    state = dict(recovery, status="paused", test=None, review=[],
+                                 issues=["Provider unavailable. Retry from this checkpoint."])
                 except ValueError:
-                    raise Problem(422, "Autonomous verification failed. No edits retained.") from None
+                    raise Problem(422, "Autonomous verification failed. Prior session preserved.") from None
                 answer = jobs.describe(dict(state, id=session.id))
             else:
                 answer = engine.portable(tools, opts, task)

@@ -1,3 +1,13 @@
+# Cogbot 0.19 evaluation
+
+The [live Docker run](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/51240873485) passed the pricing and inventory scenarios on Qwen3.5 9B and Gemma 4 E4B. Inventory includes withheld checks. These are two familiar regression tasks. The local 20,000-file retrieval test found the requested producer, caller and tests for all 100 lookups and reparsed one changed file. Neither test provides a competitive ranking.
+
+The [reference checks](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/51241843114) validated the frozen manifest and the upstream fixes for SymPy 24443 and Requests 1724. For the legacy Requests checkout, four tests use a loopback HTTP and HTTPS fixture with an ephemeral certificate. No test assertions are removed. This is a modified evaluation environment. Results should be reported separately from official SWE-bench scores.
+
+The [paired pilot](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/51242130206) draws 20 issues across ten repositories in frozen order within each repository, split equally by single-file and multi-file reference solutions. The workflow runs a reference patch before the agents on each host and records invalid controls separately. It compares the 0.18 and 0.19 portable loops and the pinned OpenCode client on the same local Gemma model. Each receives an edit-only prompt, a fresh checkout and a 900-second cap. The judge runs afterwards. Native tool protocols, internal budgets and client startup costs differ.
+
+Each trial reports its client, exit status, elapsed seconds, token counts when available and judge outcome. Missing results and judge failures block a complete score. Client errors and timeouts are misses. Use the workflow dispatch options for the full frozen 100 and optional extra clients after validating the local model adapters. No current four-agent ranking is established.
+
 # Cogbot 0.17 verification
 
 The client tests use local HTTP model fixtures. They check editor context, inline suggestions, diagnostic explanations, ACP permission decisions, cancellation, multi-file application, terminal interaction, upload handling and review controls. The release workflow extracts and launches the platform packages, checks installed CLI runtimes, activates the VS Code extension, and stages updates with real archives and simulated release metadata.

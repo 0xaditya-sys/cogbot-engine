@@ -112,6 +112,14 @@ def implement(work, opts, steps, context, stop, progress=None):
             response = json.loads(merged.call("cog_batch", {"edits": edits}))
             if "error" in response:
                 raise ValueError(response["error"])
+            # A worker can introduce a dependency on a sibling's new interface.
+            # Neither editor saw the other's overlay. Re-run them serially.
+            graph = work.index().dependencies()
+            for step in steps:
+                own = set(step["files"])
+                coupled = closure(graph, own) & (paths - own)
+                if coupled:
+                    raise MergeRejected("New dependency between workers: " + ", ".join(sorted(coupled)[:8]))
             problems = set(contracts.findings(work)) - previous
             if problems:
                 raise MergeRejected(sorted(problems)[0])

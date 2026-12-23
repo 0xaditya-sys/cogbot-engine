@@ -4,6 +4,8 @@ Cogbot is a coding assistant for the browser, desktop and terminal. Plan changes
 
 ### Cogbot 0.19.0
 
+Recover a paused autonomous task, review the changes and verify the exact proposal before applying it. The [0.19 guide](cogbot/README.md) covers extra compiler and lint checks, local semantic indexing, concurrent sessions and approval rules. See the [evaluation notes](cogbot/BENCHMARKS.md) for test scope and limitations.
+
 Connect a [Python or TypeScript client](cogbot/API.md) to a local or SSH-forwarded server. Run verified tasks, follow tool activity and review a specific revision before applying it. [Configure agents and integrations](cogbot/INTEGRATIONS.md) for model routing, reusable workflows, plugins, remote MCP and GitHub automation.
 
 [Windows x64](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.19.0/Cogbot-Windows-x64.zip) · [Linux x64](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.19.0/Cogbot-Linux-x64.tar.gz) · [Apple Silicon availability](https://github.com/0xaditya-sys/cogbot-engine/releases/tag/v0.19.0) · [VS Code extension](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.19.0/Cogbot.vsix) · [Checksums and provenance](https://github.com/0xaditya-sys/cogbot-engine/releases/tag/v0.19.0)
