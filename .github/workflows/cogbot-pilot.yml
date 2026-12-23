@@ -52,9 +52,15 @@ jobs:
           path: baseline
           persist-credentials: false
           sparse-checkout: cogbot
-      - name: Set up the judge and local clients
+      - name: Install the judge into the isolated Python environment
         run: |
+          python -m venv "$RUNNER_TEMP/judge"
+          source "$RUNNER_TEMP/judge/bin/activate"
           python -m pip install swebench==4.1.0
+          python -I -c "import datasets, swebench"
+          echo "$RUNNER_TEMP/judge/bin" >> "$GITHUB_PATH"
+      - name: Build local clients
+        run: |
           docker build -t clients -f cogbot/bench/agents.Dockerfile cogbot/bench
       - name: Pin a local model
         run: |
@@ -66,7 +72,7 @@ jobs:
         run: |
           extra=()
           if [[ "$EXTRA" == true ]]; then extra+=(--all-clients); fi
-          python -I cogbot/bench/pilot.py --index "$INDEX" --size "$SIZE" --baseline "$PWD/baseline" "${extra[@]}"
+          "$RUNNER_TEMP/judge/bin/python" -I cogbot/bench/pilot.py --index "$INDEX" --size "$SIZE" --baseline "$PWD/baseline" "${extra[@]}"
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
