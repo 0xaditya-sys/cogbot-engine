@@ -43,6 +43,10 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         raise RuntimeError("Refused provider redirect.")
 
 
+class OutputLimit(RuntimeError):
+    """The provider cut off an incomplete answer at the token limit."""
+
+
 class ProviderTimeout(Unavailable):
     """A connected model may need more time to produce its first result."""
 
@@ -154,7 +158,9 @@ def request(base, key, body, emit=None, meter=None):
     data = exchange(base, key, "/chat/completions", body, emit=emit, meter=meter)
     try:
         choice = data["choices"][0]
-        if choice.get("finish_reason") in ("length", "content_filter"):
+        if choice.get("finish_reason") == "length":
+            raise OutputLimit("Model reached its output limit. Reduce the task or /clear.")
+        if choice.get("finish_reason") == "content_filter":
             raise RuntimeError("Model stopped before finishing. Reduce the task or /clear.")
         return choice["message"]
     except (AttributeError, KeyError, IndexError, TypeError):

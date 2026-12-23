@@ -4,7 +4,7 @@ import re
 from . import proposals
 from .index import context
 from .focus import ground
-from .providers import PROVIDERS, claude_step, request, route
+from .providers import PROVIDERS, OutputLimit, claude_step, request, route
 
 
 def instructions(mode):
@@ -151,15 +151,35 @@ def _turn(tools, opts, task):
     step = claude_step if claude else chat_step
     prior = tools.work.edits.copy()
     system = instructions(opts.mode) + "\n" + getattr(opts, "policy", {}).get("prompt", "")
-    retried = False
+    local_editor = (getattr(opts, "autonomous_turn", False) and opts.mode == "code"
+                    and tools.files_only and opts.provider in ("local", "ollama"))
+    if local_editor:
+        system += ("\nPrefer short, exact replacements over whole functions or files. "
+                   "Inspect only missing context, then edit. Keep each tool call concise.")
+    retried = shortened = False
     for turn in range(opts.steps):
         window = compact(messages, len(history), max(24000, getattr(opts, "context_chars", 4800)*8))
         hint = ""
         if len(window) < len(messages):
             hint = ("\nOlder tool exchanges or chat turns were compacted. Re-read relevant files. "
                     "Staged paths (untrusted): " + json.dumps(sorted(tools.work.edits))[:1000])
-        reply, text, calls = step(endpoint, key, opts.model, system + hint + context(tools.work, goal),
-                                  window, list(tools.schemas.values()), getattr(opts, "emit", None), getattr(opts, "usage", None))
+        try:
+            reply, text, calls = step(endpoint, key, opts.model, system + hint + context(tools.work, goal),
+                                      window, list(tools.schemas.values()), getattr(opts, "emit", None),
+                                      getattr(opts, "usage", None))
+        except OutputLimit:
+            # Never parse, replay or execute a truncated tool batch. Only operations
+            # completed in earlier responses can be sent on to independent review.
+            if not local_editor:
+                raise
+            if tools.work.edits and tools.work.edits != prior:
+                return "Output limit reached after a staged edit. Verification required."
+            if shortened or turn + 1 >= opts.steps:
+                raise
+            shortened = True
+            system += ("\nYour last response was truncated and discarded. Call a single cog_edit "
+                       "with the smallest unique old and new fragments. No commentary.")
+            continue
         if not calls:
             if not isinstance(text, str) or not text.strip():
                 raise ValueError("Model returned no answer.")

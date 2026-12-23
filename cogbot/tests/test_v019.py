@@ -377,3 +377,28 @@ class Autonomy(unittest.TestCase):
                 if restored:
                     self.assertEqual(calls[-3:], [("python",True),("pyright",True),("ruff",True)])
                 self.assertIn("return 1",(self.root/"lib.py").read_text())
+
+    def test_truncated_calls_are_discarded_before_retry(self):
+        work = Workspace(self.root)
+        def response(value, reason):
+            edit = dict(name="cog_edit", arguments=dict(path="lib.py",old="return 1",new=value))
+            msg = dict(role="assistant", tool_calls=[dict(id="x",function=edit)])
+            return dict(choices=[dict(finish_reason=reason,message=msg)])
+        cut = response("return 99", "length")
+        valid = response("return 2", "tool_calls")
+        with patch.object(providers, "exchange",side_effect=[cut, valid, cut]) as calls:
+            result = autonomy.infer(work,self.opts,"code","Change rate","Change rate")
+        self.assertIn("Verification required",result)
+        self.assertEqual(calls.call_count,3)
+        self.assertIn("truncated",calls.call_args_list[1].args[3]["messages"][0]["content"])
+        self.assertEqual(work.edits,{"lib.py":"def old(): return 2\n"})
+        self.assertIn("return 1",(self.root/"lib.py").read_text())
+
+    def test_output_limit_retry_is_bounded_and_filter_is_final(self):
+        for reason, count in [("length",2), ("content_filter",1)]:
+            work = Workspace(self.root)
+            with patch.object(providers,"exchange",return_value={"choices":[dict(finish_reason=reason)]}) as h:
+                with self.assertRaises(RuntimeError):
+                    autonomy.infer(work,self.opts,"code","Change rate","Change rate")
+            self.assertEqual(h.call_count,count)
+            self.assertFalse(work.edits)

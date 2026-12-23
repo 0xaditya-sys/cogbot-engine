@@ -59,8 +59,8 @@ jobs:
               metrics.measured = diagnostic
               record, diff = p.trial(root, 'cogbot019', prompt, 900, None)
               print(record, 'patch length',len(diff))
-              if record["exit"] != 0:
-                  raise SystemExit("Pilot case did not complete")
+              if record["exit"] != 0 or not diff:
+                  raise SystemExit("Pilot case did not produce an eligible patch")
           PY
       - if: always()
         run: docker logs model 2>&1 | grep -E 'chat/completions|cancelled|timed out|out of memory|truncating input' | tail -20 || true

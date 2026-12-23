@@ -239,14 +239,14 @@ def infer(work, opts, mode, prompt, goal):
     tools.restrict()
     tools.guard_tests = tuple(opts.test or ("<no-command>",))
     run = engine.hermes if opts.runtime == "hermes" else engine.portable
-    before = work.edits.copy()
+    before, moves = work.edits.copy(), work.moves.copy()
     try:
         reply = run(tools, local, prompt)
         if mode != "code" and before != work.edits:
             raise ValueError("Read-only turn attempted an edit.")
         return reply
     except BaseException:
-        work.edits = before
+        work.edits, work.moves = before, moves
         raise
 
 
@@ -298,6 +298,8 @@ def execute(work, opts, state, save, stop):
     brief = "\nOriginal request\n" + goal + "\nRequirements\n" + "\n".join(
         f"{i}. {row}" for i, row in enumerate(rows, 1))
 
+    if rows == [goal] and len(goal) > 500:
+        brief = "\nRequirements\n1. " + goal
     config = project.options(opts)
     maximum = config["rounds"]
     additional = [shlex.split(c) for c in config.get("check", [])]
@@ -418,7 +420,8 @@ def execute(work, opts, state, save, stop):
             continue
         step = remaining[0]
         prompt = RULES + brief + "\nCurrent step\n" + json.dumps(step, ensure_ascii=False)
-        prompt += "\nAll steps\n" + json.dumps(state["plan"], ensure_ascii=False)[:4200]
+        if len(state["plan"]) > 1:
+            prompt += "\nAll steps\n" + json.dumps(state["plan"], ensure_ascii=False)[:4200]
         if work.edits:
             prompt += "\nExisting proposal\n" + excerpt(work)
             prompt += "\nCurrent cross-file impact (untrusted)\n" + index.pending_impact(work)[:1800]
