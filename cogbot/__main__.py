@@ -26,6 +26,9 @@ def main(argv=None):
     parser.add_argument("--repo", type=Path, default=Path.cwd())
     parser.add_argument("--listen-port", type=int, default=0, help="Dashboard or API localhost port (default: automatic)")
     parser.add_argument("--background", action="store_true", help="Detach the local API server after startup.")
+    parser.add_argument("--persist-sessions", action="store_true", help="Save API history and proposals in the local profile.")
+    parser.add_argument("--concurrent", type=int, choices=range(1, 5), default=1, help="Parallel API turns across sessions.")
+    parser.add_argument("--check", action="append", default=[], help="Additional Docker verification command (repeatable, before --test).")
     parser.add_argument("--allow-apply", action="store_true", help="Permit approved API proposals to be applied.")
     parser.add_argument("--no-open", action="store_true", help="Print the web URL without launching a browser")
     parser.add_argument("--provider", choices=engine.PROVIDERS, default=os.getenv("COGBOT_PROVIDER", saved_provider))
@@ -55,6 +58,12 @@ def main(argv=None):
     parser.add_argument("--include-untracked", action="store_true", help="Also read untracked, non-ignored files in Git projects.")
     parser.add_argument("--yes", action="store_true", help="Confirm uninstall without a prompt.")
     opts = parser.parse_args(argv)
+    if opts.persist_sessions and opts.no_save:
+        parser.error("--persist-sessions conflicts with --no-save.")
+    if opts.mode != "serve" and (opts.concurrent != 1 or opts.persist_sessions):
+        parser.error("Session server options require serve.")
+    if opts.check and (not opts.test or opts.sandbox != "docker"):
+        parser.error("--check requires Docker and --test.")
     if opts.runtime == "full":
         opts.runtime = "hermes"
     if opts.publish and opts.mode not in ("draft", "pr-review"):

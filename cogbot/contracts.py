@@ -245,7 +245,8 @@ def findings(work):
     from .semantics import changed_calls
     from .refactor import orphaned
     from .boundaries import broken_routes
-    return broken_routes(work) + orphaned(work) + broken(work) + dangling_calls(work) + changed_calls(work) + missing_exports(work)
+    from .impact import conflicts
+    return conflicts(work) + broken_routes(work) + orphaned(work) + broken(work) + dangling_calls(work) + changed_calls(work) + missing_exports(work)
 
 
 def module_exports(source):

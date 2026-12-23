@@ -82,6 +82,8 @@ def save(work, opts, key, messages, *, parent=None):
     data = {"version": 1, "project": folder(work).name, "connection": connection(opts),
             "mode": opts.mode, "messages": messages,
             "pending": {p: [digest(work.base.get(p)), text] for p, text in work.edits.items()}}
+    if work.edits and getattr(work, "verification", None):
+        data["verification"] = work.verification
     data["moves"] = {p: q for p, q in getattr(work, "moves", {}).items()
                      if work.edits.get(p, "") is None and q in work.edits and q not in work.base}
     if parent:
@@ -182,6 +184,8 @@ def restore(work, opts, key, *, with_parent=False):
     except BaseException:
         work.edits.clear()
         raise
+    if work.edits and "verification" in data:
+        work.verification = data["verification"]
     moves = data.get("moves", {})
     if isinstance(moves, dict):
         work.moves = {p: q for p, q in moves.items() if isinstance(q, str)

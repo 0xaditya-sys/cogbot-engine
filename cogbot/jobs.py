@@ -284,6 +284,11 @@ def collect(session, state):
         raise ValueError("No completed proposal to collect. Use /task to inspect progress.")
     session.refresh(force=True)
     restore(session.work, session.opts, state)
+    if session.opts.test and state.get("options") is not None:
+        session.work.verification = dict(
+            goal=state["goal"], snapshot=state["snapshot"], settings=settings(session.work, session.opts),
+            options=state["options"], accepted=(sessions.digest(json.dumps(state["edits"], sort_keys=True))
+            if state["status"] == "ready" and state["test"] == 0 else None))
     summary = describe(state)
     session.messages = (session.messages + [dict(role="user", content=state["goal"]),
                                              dict(role="assistant", content=summary)])[-64:]
@@ -360,7 +365,10 @@ def handle(session, cmd, arg, *, detached=False, expected_head=None):
         details = runner.describe(work, opts.test) if opts.test else "No test command configured."
         budget = project.options(opts)
         rounds = budget["rounds"]
-        runs = 1 + 2 * rounds + autonomy.MAX_STEPS
+        extra = budget.get("check", [])
+        if extra:
+            details += "\nAdditional isolated checks " + ascii(extra)
+        runs = 1 + (2 + len(extra)) * rounds + autonomy.MAX_STEPS
         reviewer = budget["review_model"] or opts.model
         runner.authorize(f"{concurrency}{details}\n{opts.provider} / {opts.model} · review {reviewer} · "
                          f"up to {autonomy.MAX_STEPS * 2 + rounds * 4 + 1} model turns of {min(opts.steps,12)} steps, "

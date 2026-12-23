@@ -7,8 +7,10 @@ export interface Status {
   model: string | null;
   allowApply: boolean;
   active: string | null;
+  activeSessions: string[];
 }
-export interface Proposal { files: string[]; deleted: string[]; diff: string; findings: string[] }
+export interface Proposal { files: string[]; deleted: string[]; diff: string; findings: string[];
+  status: "stale" | "pending" | "verified" | "needs-review"; blockers: string[]; test: number | null }
 export interface Session { id: string; revision: number; proposal: Proposal | null }
 export interface Result extends Session { answer: string }
 export type Event =
@@ -94,6 +96,15 @@ export class Cogbot {
   }
   apply(s: Session, confirm: true) {
     return this.#request<Session>("POST", path(s) + "/apply", { revision: s.revision, confirm });
+  }
+  fork(s: Session) {
+    return this.#request<Session>("POST", path(s) + "/fork", { revision: s.revision });
+  }
+  select(s: Session, files: string[]) {
+    return this.#request<Session>("POST", path(s) + "/select", { revision: s.revision, files });
+  }
+  retry(s: Session, onEvent?: Listener) {
+    return this.#request<Result>("POST", path(s) + "/retry", { revision: s.revision }, onEvent);
   }
   cancel(s: Session) {
     return this.#request<{ cancelling: true }>("POST", path(s) + "/cancel", { revision: s.revision });

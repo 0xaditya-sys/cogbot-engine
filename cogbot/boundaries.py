@@ -70,6 +70,9 @@ def extra_edges(rows, aliases):
                     if dest:
                         links[p].add(dest)
                         break
+    from .impact import schema_edges
+    for client, provider in schema_edges(rows):
+        links[client].add(provider)
     return links
 
 

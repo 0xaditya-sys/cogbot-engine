@@ -71,6 +71,15 @@ class Cogbot:
         return self._request("POST", _path(session) + "/prompt",
                              dict(revision=session["revision"], text=text, mode=mode), on_event)
 
+    def fork(self, session):
+        return self._request("POST", _path(session) + "/fork", dict(revision=session["revision"]))
+
+    def select(self, session, files):
+        return self._request("POST", _path(session) + "/select", dict(revision=session["revision"], files=files))
+
+    def retry(self, session, *, on_event=None):
+        return self._request("POST", _path(session) + "/retry", dict(revision=session["revision"]), on_event)
+
     def cancel(self, session):
         return self._request("POST", _path(session) + "/cancel", dict(revision=session["revision"]))
 

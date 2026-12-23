@@ -20,6 +20,11 @@ def options(opts):
     reviewer = getattr(opts, "review_model", "") or ""
     if reviewer and (not isinstance(reviewer, str) or not settings.valid_id(reviewer)):
         raise ValueError("Invalid reviewer model ID.")
+    checks = getattr(opts, "check", []) or []
+    if checks:
+        if len(checks) > 6 or any(not isinstance(c, str) or len(c) > 1024 or not shlex.split(c) for c in checks):
+            raise ValueError("Supply up to six nonempty verification commands.")
+        out["check"] = checks
     return dict(out, review_model=reviewer)
 
 

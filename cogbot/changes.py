@@ -119,6 +119,9 @@ class Changes:
         problems = findings(work)
         if problems:
             raise ValueError(problems[0])
+        if getattr(work, "verification", None):
+            from .autonomy import final_check
+            final_check(work, self.opts)
         journal = self.journal(work)
         if self.private:
             if journal.exists():

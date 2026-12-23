@@ -3,6 +3,7 @@ from copy import copy
 import difflib
 import json
 import re
+import shlex
 
 from . import contracts, coordinated, diagnostics, engine, focus, index, parallel, proposals, runner, sessions
 from .tools import Tools
@@ -294,6 +295,11 @@ def execute(work, opts, state, save, stop):
 
     config = project.options(opts)
     maximum = config["rounds"]
+    additional = [shlex.split(c) for c in config.get("check", [])]
+    if additional and (work.sandbox != "docker" or not opts.test):
+        raise ValueError("Additional checks require an isolated test suite.")
+    if state.get("rounds"):
+        brief += "\nEarlier attempts (untrusted summaries)\n" + json.dumps(state["rounds"][-3:])[:1100]
     state["reviewer"] = config["review_model"] or getattr(opts, "model", "")
     if sum(len(s) for s in work.base.values()) > 6000:
         brief += "\n" + project.evidence(work, goal, config["context_chars"])
@@ -384,12 +390,17 @@ def execute(work, opts, state, save, stop):
             before_wave = work.edits.copy()
             try:
                 parallel.implement(work, opts, remaining[:width], brief, stop, completed)
-            except parallel.MergeRejected:
+            except parallel.MergeRejected as exc:
                 # Only retry a rejected *merge*. Policy, model and authorization errors
                 # must propagate. No worker may publish a partial wave.
                 work.edits = before_wave
                 state["serial_retry"] = True
+                state["conflict"] = str(exc)[:500]
+                brief += "\nRejected parallel merge (untrusted). Resolve in dependency order.\n" + state["conflict"]
                 continue
+            state.setdefault("merges", []).append(dict(
+                files=sorted(p for p in work.edits if work.edits[p] != before_wave.get(p)),
+                start=state["cursor"], width=width))
             state.setdefault("waves", []).append([state["cursor"] + 1, width])
             state["cursor"] += width
             state.update(review=[], issues=[], test=None)
@@ -424,17 +435,23 @@ def execute(work, opts, state, save, stop):
         if previous_edits != work.edits:
             intermediate()
 
+    # Include the previous attempts in the repair prompt, but always re-test
+    # the selected candidate when a human resumes it.
     seen = set()
     previous = None
     best = None
     for attempt in range(maximum):
         fingerprint = sessions.digest(json.dumps(work.edits, sort_keys=True))
         if fingerprint in seen:
+            state["stalled"] = "Repeated proposal. Preserved the strongest checked candidate."
             break
         seen.add(fingerprint)
         state.update(test=None, review=[], issues=[])
         checkpoint("checking")
         issues = checks(work, goal, rows)
+        for path in work.edits:
+            if path in work.base and any(runner.protected(path, c) for c in additional):
+                issues.append("Protected verification input changed: " + path)
         status, output = None, ""
         if opts.test and work.edits:
             stop()
@@ -445,6 +462,12 @@ def execute(work, opts, state, save, stop):
             if targeted and quick:
                 status = status or quick
                 output = (output[-4000:] + "\nTargeted check failed\n" + detail[-3500:])
+            for number, command in enumerate(additional, 1):
+                code, detail = verify(f"check-{number}", command)
+                if code:
+                    status = status or code
+                    issues.append(f"Verification command {number} failed (exit {code}).")
+                    output = output[-4800:] + f"\nCheck {number} failed\n" + detail[-2200:]
             if status and project.environment_problem(output):
                 issues.append("Verify dependencies and test discovery in the selected image.")
             if status and "baseline" in state:
@@ -518,6 +541,9 @@ def execute(work, opts, state, save, stop):
         state.update(current)
         diagnosis = (status, diagnostics.fingerprint(work, output), tuple(issues), tuple(r["id"] for r in missing))
         retry = "\nFix the following unresolved requirements and failures.\n" + json.dumps(missing)[:3000]
+        if missing or issues or status:
+            from .impact import repair_context
+            retry += repair_context(work, output, state["plan"], missing)
         if previous == diagnosis:
             retry += "\nThe same failure recurred. Recheck the root cause and try a different approach."
         if (previous == diagnosis or regressed or attempt > 0) and "options" in state:
@@ -548,11 +574,11 @@ def execute(work, opts, state, save, stop):
     checkpoint("needs-review")
 
 
-def verified(work, opts, goal, progress, check, parallel=False):
+def verified(work, opts, goal, progress, check, parallel=False, *, resume=None, checkpoint=None, retain=False):
     """Run the same plan/repair/review loop for API clients and CI without publishing files."""
     import time
     config = project.options(opts)
-    if not opts.test or opts.test == ["auto"] or work.sandbox != "docker" or work.edits:
+    if not opts.test or opts.test == ["auto"] or work.sandbox != "docker" or (work.edits and resume is None):
         raise ValueError("Start with a clean proposal and an explicit Docker test command.")
     if sessions.sensitive([goal, opts.test], opts):
         raise ValueError("Sensitive task or test command.")
@@ -561,12 +587,21 @@ def verified(work, opts, goal, progress, check, parallel=False):
     state = dict(options=config, parallel=parallel, goal=goal, requirements=requirements(goal),
                  plan=[], cursor=0, review=[], test=None, issues=[], edits={})
 
+    if resume is not None:
+        if (resume["goal"] != goal or resume["options"] != config or resume["edits"] != work.edits
+                or resume["requirements"] != state["requirements"] or resume["parallel"] != parallel):
+            raise ValueError("Recovery settings changed.")
+        state = dict(resume, test=None, issues=[], review=[], status="resuming", alternate_repair=False)
+        state.pop("repair_replan", None)
+
     def stop():
         check()
         if time.monotonic() >= deadline:
             raise ValueError("Autonomous task exceeded its time budget.")
 
     def report():
+        if checkpoint and work.edits:
+            checkpoint(state)
         progress(dict(phase=state["status"], step=state["cursor"], total=len(state["plan"]),
                       checks=state.get("suite_runs", 0), files=sorted(work.edits)))
 
@@ -580,9 +615,44 @@ def verified(work, opts, goal, progress, check, parallel=False):
                 or any(not row["met"] for row in review) or checks(work, goal)
                 or any(runner.protected(p, opts.test) for p in work.edits if p in work.base)
                 or sessions.sensitive([review, work.edits], opts)):
+            if (retain and state["status"] == "needs-review" and work.edits
+                    and state["edits"] == work.edits and not sessions.sensitive(state, opts)
+                    and not any(runner.protected(p, opts.test) for p in work.edits if p in work.base)):
+                return state
             raise ValueError("No fully verified proposal. Inspect requirements, tests and cross-file findings.")
         return state
     except BaseException:
         work.edits.clear()
         work.moves = original
         raise
+
+
+def final_check(work, opts):
+    """Bind reviewed CLI and desktop changes to their exact project and verification settings."""
+    from . import jobs
+    from .workspace import Workspace
+    guard = work.verification
+    if (not opts.test or work.sandbox != "docker" or guard["settings"] != jobs.settings(work, opts)
+            or guard["options"] != project.options(opts)):
+        raise ValueError("Reopen with the original Docker verification settings.")
+    def current():
+        return jobs.snapshot(Workspace(work.root, opts.include_untracked))
+    if current() != guard["snapshot"]:
+        raise ValueError("Workspace changed since verification. Restart this task.")
+    if not guard["accepted"]:
+        raise ValueError("This task needs review. Discard this copy and use /continue to verify it.")
+    stamp = sessions.digest(json.dumps(work.edits, sort_keys=True))
+    if guard["accepted"] == stamp:
+        return
+    issues = checks(work, guard["goal"])
+    if issues:
+        raise ValueError(issues[0])
+    commands = [opts.test] + [shlex.split(c) for c in guard["options"].get("check", [])]
+    if any(p in work.base and any(runner.protected(p, cmd) for cmd in commands) for p in work.edits):
+        raise ValueError("Protected verification input changed.")
+    runner.authorize("Recheck changed proposal in Docker before apply. " + ascii(commands))
+    for command in commands:
+        if runner.verify(work, command, approved=True)[0]:
+            raise ValueError("Changed proposal failed verification. Review or undo the selection.")
+    if current() != guard["snapshot"] or sessions.digest(json.dumps(work.edits, sort_keys=True)) != stamp:
+        raise ValueError("Workspace or proposal changed during final verification.")
