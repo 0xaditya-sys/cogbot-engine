@@ -1,6 +1,7 @@
 // TypeScript client for a local Cogbot server. Requires Node 22+ with fetch.
 export interface Connection { url: string; token: string }
 export type Mode = "plan" | "review" | "code" | "auto" | "parallel";
+export interface Model { id: string; tools: boolean | null; context: number | null }
 export interface Status {
   version: string;
   provider: string;
@@ -86,6 +87,8 @@ export class Cogbot {
 
   status() { return this.#request<Status>("GET", "/status"); }
   async models() { return (await this.#request<{ models: string[] }>("GET", "/models")).models; }
+  async catalogue() { return (await this.#request<{ models: Model[] }>("GET", "/catalogue")).models; }
+  async capabilities() { return (await this.#request<{ model: Model | null }>("GET", "/capabilities")).model; }
   async sessions() {
     return (await this.#request<{ sessions: { id: string; revision: number; pending: boolean }[] }>("GET", "/sessions")).sessions;
   }

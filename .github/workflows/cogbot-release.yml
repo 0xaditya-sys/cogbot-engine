@@ -1,7 +1,7 @@
 name: Cogbot release
 on:
   push:
-    branches: [main, cogbot-v0.18, cogbot-v0.17, cogbot-v0.16, cogbot-v0.15, cogbot-v0.13, cogbot-v0.13-validation]
+    branches: [main, cogbot-v0.19, cogbot-v0.18, cogbot-v0.17, cogbot-v0.16, cogbot-v0.15, cogbot-v0.13, cogbot-v0.13-validation]
     paths:
       - 'cogbot/release/**'
       - 'cogbot/vscode/**'
@@ -159,6 +159,8 @@ jobs:
 
           Extract the full desktop archive into its own folder. Launch Cogbot.exe on Windows or Cogbot on Linux. The Windows app is unsigned. SHA256SUMS and GitHub build provenance cover the release files. Apple Silicon downloads are listed separately after native verification.
 
+          Recover interrupted proposals, select files for review, and rerun verification before applying. New checks cover local JSON schemas, npm locks and common SQL column migrations. Configure extra Docker checks for compilers, type checkers and linters.
+
           Build integrations with the [Python and TypeScript clients]($base/blob/$TAG/cogbot/API.md), stream verified autonomous tasks and resume remote sessions over SSH. [Agent profiles]($base/blob/$TAG/cogbot/INTEGRATIONS.md) support provider fallback, file scopes, permissions, plugins, workflows and OAuth for remote MCP. GitHub draft creation and advisory reviews are opt-in.
 
           Use **cogbot tui** for the full-screen terminal or **cogbot acp** for compatible editors. Install the CLI and run **cogbot setup** before using the VSIX. All proposed file writes require approval. See the [guide]($base/blob/$TAG/cogbot/README.md) for platform limits, supported model connections and Docker setup.
@@ -166,7 +168,7 @@ jobs:
           ![Cogbot workspace]($base/releases/download/$TAG/Cogbot-Preview.png)
           EOF
           gh release create "$TAG" release-out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
-            --title "Cogbot $TAG · Agents, automation and developer tools" --notes-file notes.md
+            --title "Cogbot $TAG · Autonomous recovery and multi-file verification" --notes-file notes.md
           test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$TAG"
   public-desktop:
     needs: [publish, build]
@@ -234,15 +236,15 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          irm https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.17.0/install.ps1 | iex
-          if ((cogbot version) -ne 'Cogbot 0.17.0') { throw 'Missing previous version' }
+          irm https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.18.0/install.ps1 | iex
+          if ((cogbot version) -ne 'Cogbot 0.18.0') { throw 'Missing previous version' }
           cogbot update
           if ($LASTEXITCODE -ne 0 -or (cogbot version) -ne "Cogbot $($env:EXPECTED.Substring(1))") { throw 'Update failed' }
           $rollback = & cogbot rollback 2>&1
           $status = $LASTEXITCODE
           $rollback | Write-Host
           if ($status -ne 0 -or ($rollback -join " ") -match "not recognized") { throw 'Rollback command failed' }
-          if ((cogbot version) -ne 'Cogbot 0.17.0') { throw 'Rollback failed' }
+          if ((cogbot version) -ne 'Cogbot 0.18.0') { throw 'Rollback failed' }
   public-archives:
     needs: [publish, build]
     runs-on: ubuntu-latest

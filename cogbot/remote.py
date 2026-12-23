@@ -67,6 +67,27 @@ class Callback(BaseHTTPRequestHandler):
         self.wfile.write(b"Return to Cogbot. You may close this window.")
 
 
+def discover(config):
+    """Resolve only the administrator-selected HTTPS issuer. Require explicit cross-origin URLs."""
+    if config.get("authorize") and config.get("token_url"):
+        return config
+    issuer = endpoint(config["issuer"]).rstrip("/")
+    parts = urlsplit(issuer)
+    metadata = "https://" + parts.netloc + "/.well-known/oauth-authorization-server" + parts.path
+    with exchange(urllib.request.Request(metadata, headers={"Accept": "application/json"})) as response:
+        result = read(response)
+    if (result.get("issuer") != issuer or
+            "S256" not in result.get("code_challenge_methods_supported", ["S256"])):
+        raise ValueError("Unexpected OAuth issuer or unsupported challenge.")
+    fields = {}
+    for key, name in (("authorize", "authorization_endpoint"), ("token_url", "token_endpoint")):
+        value = endpoint(result.get(name, ""))
+        if urlsplit(value).netloc != parts.netloc:
+            raise ValueError("Configure cross-origin OAuth endpoints explicitly.")
+        fields[key] = value
+    return dict(config, **fields)
+
+
 def login(config):
     resource, authorize, token = (endpoint(config[k]) for k in ("url", "authorize", "token_url"))
     client = config["client_id"]
@@ -92,7 +113,7 @@ def login(config):
     if (str(result.get("token_type", "")).lower() != "bearer"
             or not re.fullmatch(r"[-a-zA-Z0-9._~+/]+=*", str(result.get("access_token") or ""))):
         raise ValueError("Expected a bearer token.")
-    return result["access_token"]
+    return result
 
 
 def frames(response):
@@ -118,7 +139,9 @@ def frames(response):
 class Client:
     def __init__(self, name, config):
         self.url = endpoint(config["url"])
-        self.token = login(config)
+        self.config = config
+        self.refresh = None
+        self.credentials(login(config))
         self.session, self.serial, self.schemas, self.names = None, 0, {}, {}
         result = self.request("initialize", dict(protocolVersion=VERSION, capabilities={},
                               clientInfo=dict(name="Cogbot", version=__version__)))
@@ -143,7 +166,31 @@ class Client:
             params = dict(cursor=listing["nextCursor"])
         raise ValueError("Too many tool pages.")
 
+    def credentials(self, result):
+        access = result.get("access_token")
+        refresh = result.get("refresh_token", self.refresh)
+        if (str(result.get("token_type", "")).lower() != "bearer" or not isinstance(access, str)
+                or not re.fullmatch(r"[-a-zA-Z0-9._~+/]{1,8192}=*", access)
+                or (refresh is not None and (not isinstance(refresh, str) or not 1 <= len(refresh) <= 8192))):
+            raise ValueError("Invalid OAuth credentials. Log in again.")
+        ttl = result.get("expires_in")
+        self.expires = time.monotonic() + max(0, ttl - min(30, ttl / 4)) if type(ttl) is int else None
+        self.token, self.refresh = access, refresh
+
+    def renew(self):
+        if self.expires is None or time.monotonic() < self.expires:
+            return
+        if not self.refresh:
+            raise ValueError("Sign in again to refresh the connection.")
+        payload = urlencode(dict(grant_type="refresh_token", client_id=self.config["client_id"],
+                                 resource=self.url, refresh_token=self.refresh)).encode()
+        with exchange(urllib.request.Request(endpoint(self.config["token_url"]), data=payload,
+                                            headers={"Accept": "application/json"})) as response:
+            self.credentials(read(response))
+
     def request(self, method, params, notify=False):
+        # Refresh before sending a call. Never replay a potentially side-effecting tool.
+        self.renew()
         self.serial += 1
         data = dict(jsonrpc="2.0", method=method, params=params)
         if not notify:
@@ -162,7 +209,7 @@ class Client:
             for frame in frames(response):
                 if frame.get("id") == self.serial and frame.get("jsonrpc") == "2.0":
                     result = frame.get("result")
-                    if not isinstance(result, dict) or result.get("isError") or self.token in json.dumps(result):
+                    if not isinstance(result, dict) or result.get("isError") or self.token in json.dumps(result) or (self.refresh and self.refresh in json.dumps(result)):
                         raise ValueError("MCP request failed or returned sensitive data.")
                     return result
         raise ValueError("Incomplete remote response.")
@@ -185,11 +232,13 @@ def manage(opts, arg):
     if action == "logout":
         return "Local access token discarded."
     config = servers[name]
-    if not isinstance(config, dict) or not all(isinstance(config.get(k), str) and config[k]
-            for k in ("url", "authorize", "token_url", "client_id")):
+    if (not isinstance(config, dict)
+            or not all(isinstance(config.get(k), str) and config[k] for k in ("url", "client_id"))
+            or not (isinstance(config.get("issuer"), str) or all(
+                isinstance(config.get(k), str) and config[k] for k in ("authorize", "token_url")))):
         raise ValueError("Check remote endpoints and client ID.")
     runner.authorize("Connect remote MCP tools using this public client?\n" + json.dumps(config), "connect")
-    client = Client(name, config)
+    client = Client(name, discover(config))
     if any(c.schemas.keys() & client.schemas.keys() for c in opts.connections.values()):
         raise ValueError("Conflicting tool names.")
     opts.connections[name] = client

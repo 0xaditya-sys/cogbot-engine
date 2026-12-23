@@ -194,6 +194,14 @@ def run(tools, opts, task, invoke):
         if getattr(opts, "emit", None) and len(choices) > 1:
             local.emit = buffered.append
         try:
+            # Only inspect local Ollama metadata when another route was explicitly configured.
+            if number + 1 < len(choices) and local.provider == "ollama" and tools.schemas:
+                try:
+                    model = providers.inspect_model(local.provider, local.port, local.model, local.keys)
+                except (ValueError, RuntimeError, OSError):
+                    model = None
+                if model and model["tools"] is False:
+                    raise providers.Unavailable("Model reports no tool support.")
             result = invoke(tools, local, task)
             check_paths(data, initial, tools.work.edits)
             if sessions.sensitive([result, tools.work.edits], local):

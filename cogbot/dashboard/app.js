@@ -244,7 +244,7 @@ async function poll() {
           'data-id="'+esc(t.id)+'"')).join(""):"";
       if (tab==="agents") agents();
     }
-    if (pending && $("stream") && snapshot.stream) {
+    if (pending && $("stream") && snapshot.stream && $("stream").textContent!==snapshot.stream) {
       $("stream").textContent=snapshot.stream;
       $("stream").classList.remove("wait");
       $("messages").scrollTop=$("messages").scrollHeight;
@@ -646,6 +646,8 @@ function testOptions() {
     '<p>'+esc([...state.architecture,...state.frameworks].join(" · "))+'</p><details><summary>Autonomous task settings</summary>'+
     number("test_timeout","Seconds per command",1,3600)+number("task_minutes","Task budget in minutes",1,1440)+
     number("rounds","Verification rounds",1,12)+number("context_chars","Project evidence in characters",400,32000)+
+    '<label for="extraChecks">Additional checks · one command per line</label>'+
+    '<textarea id="extraChecks" rows="3" placeholder="python -m compileall -q src">'+esc((cfg.check||[]).join("\n"))+'</textarea>'+
     '<label for="reviewModel">Reviewer on current provider</label><input id="reviewModel" placeholder="Same model" value="'+esc(cfg.review_model)+'"></details>'+
     '<p>Blank clears the command. Reuse the same settings to resume a task.</p>',
     button("saveTests","Save tests","primary"));
@@ -934,6 +936,7 @@ async function action(name,id) {
     case "saveTests":
       await run("configure",{image:$("testImage").value,text:$("testCommand").value,options:{
         test_timeout:+$("test_timeout").value,task_minutes:+$("task_minutes").value,rounds:+$("rounds").value,
+        check:$("extraChecks").value.split("\n").map(v=>v.trim()).filter(Boolean),
         context_chars:+$("context_chars").value,review_model:$("reviewModel").value.trim()}});
       $("dialog").close();
       toast("Test configuration updated");
@@ -1030,9 +1033,10 @@ async function action(name,id) {
       return openTab("");
     case "settings": return settings();
     case "list": {
-      const models=await run("models",connection());
+      const models=await run("catalogue",connection());
       if ($("models")) {
-        $("models").innerHTML=models.map(m=>'<option value="'+esc(m)+'"></option>').join("");
+        $("models").innerHTML=models.map(m=>'<option value="'+esc(m.id)+'" label="'+
+          esc([m.tools===true?"Tools":m.tools===false?"No tools":"",m.context?m.context+" context":""].filter(Boolean).join(" · "))+'"></option>').join("");
         $("error").textContent=models.length+" available · select or type an ID";
         $("modelId").focus();
         $("modelId").showPicker?.();

@@ -1,6 +1,6 @@
-# Local API and SDKs · v0.18.0
+# Local API and SDKs · v0.19.0
 
-Install the [Python wheel](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.18.0/cogbot_sdk-0.18.0-py3-none-any.whl) with pip or the [Node package](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.18.0/cogbot-sdk-0.18.0.tgz) with npm. Import Cogbot from `cogbot_sdk` in Python or `cogbot-sdk` in TypeScript. Source examples below use the [Python](sdk.py) and [TypeScript](sdk.ts) modules directly from a checkout.
+Install the [Python wheel](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.19.0/cogbot_sdk-0.19.0-py3-none-any.whl) with pip or the [Node package](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.19.0/cogbot-sdk-0.19.0.tgz) with npm. Import Cogbot from `cogbot_sdk` in Python or `cogbot-sdk` in TypeScript. Source examples below use the [Python](sdk.py) and [TypeScript](sdk.ts) modules directly from a checkout.
 
 ## Start a server
 

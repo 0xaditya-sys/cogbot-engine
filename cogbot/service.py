@@ -276,6 +276,14 @@ class Service(ThreadingHTTPServer):
                 self.stopping = True
                 self.shutdown()
                 return dict(stopped=True)
+            if method == "GET" and path == "/v1/catalogue":
+                opts = self.opts
+                return dict(models=providers.catalogue(opts.provider, opts.port, opts.keys))
+            if method == "GET" and path == "/v1/capabilities":
+                opts = self.opts
+                if not opts.model:
+                    raise Problem(409, "Select a model first.")
+                return dict(model=providers.inspect_model(opts.provider, opts.port, opts.model, opts.keys))
             if method == "GET" and path == "/v1/models":
                 return dict(models=providers.model_ids(self.opts.provider, self.opts.port, self.opts.keys))
             if path == "/v1/sessions" and method == "GET":

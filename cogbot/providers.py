@@ -83,14 +83,44 @@ def exchange(base, key, path, body=None, *, claude=False, emit=None, meter=None)
 
 
 def model_ids(provider, port, keys):
+    return [row["id"] for row in catalogue(provider, port, keys)]
+
+
+def catalogue(provider, port, keys):
     base, key = route(provider, port, keys)
     claude = provider == "anthropic"
     result = exchange(base, key, "/v1/models?limit=100" if claude else "/models", claude=claude)
     items = result.get("data")
     if not isinstance(items, list):
         raise RuntimeError("No model list available. Enter a model ID manually.")
-    return sorted({row["id"] for row in items if isinstance(row, dict)
-                   and isinstance(row.get("id"), str) and valid_id(row["id"])})
+    rows = {}
+    for item in items:
+        if not isinstance(item, dict) or not valid_id(item.get("id")):
+            continue
+        name = item["id"]
+        params = item.get("supported_parameters")
+        caps = item.get("capabilities")
+        tools = item.get("supports_tools")
+        if isinstance(caps, dict):
+            tools = caps.get("tools", tools)
+        if isinstance(params, list):
+            tools = "tools" in params
+        context = item.get("context_length", item.get("max_input_tokens"))
+        rows[name] = dict(id=name, tools=tools if type(tools) is bool else None,
+                          context=context if type(context) is int and 0 < context <= 100000000 else None)
+    return [rows[k] for k in sorted(rows)]
+
+
+def inspect_model(provider, port, name, keys):
+    if provider != "ollama":
+        return next((r for r in catalogue(provider, port, keys) if r["id"] == name), None)
+    base, key = route(provider, port, keys)
+    result = exchange(base.removesuffix("/v1"), key, "/api/show", {"model": name})
+    caps = result.get("capabilities")
+    info = result.get("model_info")
+    context = next((v for k, v in info.items() if k.endswith(".context_length")
+                    and type(v) is int and v > 0), None) if isinstance(info, dict) else None
+    return dict(id=name, tools="tools" in caps if isinstance(caps, list) else None, context=context)
 
 
 def valid_id(value):

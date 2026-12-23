@@ -58,6 +58,12 @@ class Cogbot:
     def models(self):
         return self._request("GET", "/models")["models"]
 
+    def catalogue(self):
+        return self._request("GET", "/catalogue")["models"]
+
+    def capabilities(self):
+        return self._request("GET", "/capabilities")["model"]
+
     def sessions(self):
         return self._request("GET", "/sessions")["sessions"]
 

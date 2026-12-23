@@ -43,6 +43,7 @@ class Dashboard:
         self.terminal = None
         self.comments = {}
         self.verification = None
+        self.task_cache = {}
         try:
             self.commands = extensions.commands(opts)
         except (ValueError, OSError, RecursionError):
@@ -55,7 +56,7 @@ class Dashboard:
 
     def signature(self):
         work = self.session.work
-        return sessions.digest(json.dumps([dict(work.files()), self.opts.test, work.image], sort_keys=True))
+        return sessions.digest(json.dumps([dict(work.files()), self.opts.test, work.image, project.options(self.opts)], sort_keys=True))
 
     def result(self, passed, output):
         return dict(passed=passed, output=output, signature=self.signature())
@@ -94,9 +95,17 @@ class Dashboard:
         directory = jobs.directory(self.root)
         result = []
         paths = sorted(directory.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+        self.task_cache = {p: item for p, item in self.task_cache.items() if p in paths[:30]}
         for path in paths[:30]:
             try:
-                data = jobs.load(path)
+                stat = path.stat()
+                stamp = (stat.st_ino, stat.st_mtime_ns, stat.st_size)
+                cached = self.task_cache.get(path)
+                if cached and cached[0] == stamp and not path.is_symlink():
+                    data = cached[1]
+                else:
+                    data = jobs.load(path)
+                    self.task_cache[path] = (stamp, data)
                 if sessions.sensitive(data, self.opts):
                     continue
                 result.append(dict(id=data["id"], status=data["status"], goal=data["goal"],
@@ -277,7 +286,7 @@ class Dashboard:
             s.resume(data["id"])
             self.comments.clear()
             self.verification = None
-        elif action in ("model", "models"):
+        elif action in ("model", "models", "catalogue"):
             name, port = data["provider"], data.get("port")
             if name not in providers.PROVIDERS:
                 raise ValueError("Unknown provider.")
@@ -289,6 +298,8 @@ class Dashboard:
                 if not hosted or not key.isascii() or not key.isprintable() or " " in key or len(key) > 2500:
                     raise ValueError("Invalid API key.")
                 o.keys.set(name, key)
+            if action == "catalogue":
+                return providers.catalogue(name, port, o.keys)
             if action == "models":
                 return providers.model_ids(name, port, o.keys)
             if not providers.valid_id(text):
@@ -311,11 +322,12 @@ class Dashboard:
                 raise ValueError("End the persistent shell before changing its image.")
             from types import SimpleNamespace
             proposed = data.get("options", {})
-            if not isinstance(proposed, dict) or proposed.keys() - project.options(o).keys():
+            if not isinstance(proposed, dict) or proposed.keys() - (project.options(o).keys() | {"check"}):
                 raise ValueError("Invalid task options.")
             options = project.options(SimpleNamespace(**(project.options(o) | proposed)))
-            if sessions.sensitive(options, o):
+            if sessions.sensitive(options, o) or (options.get("check") and not text.strip()):
                 raise ValueError("Invalid review settings.")
+            o.check = options.get("check", [])
             for key, value in options.items():
                 setattr(o, key, value)
             w.test_timeout = options["test_timeout"]
@@ -336,6 +348,12 @@ class Dashboard:
                 problems = contracts.findings(w)
                 self.verification = self.result(code == 0 and not problems,
                                                 f"Exit {code}\n" + "\n".join(problems) + "\n" + output)
+            for i, command in enumerate(getattr(o, "check", []), 1):
+                status, output = runner.verify(s.work, shlex.split(command))
+                if sessions.sensitive(output, o):
+                    output = "[sensitive output withheld]"
+                self.verification["passed"] &= status == 0
+                self.verification["output"] += f"\nCheck {i} · exit {status}\n" + output[-1600:]
         elif action == "comment":
             path, index = data["path"], data["line"]
             lines = dict(w.file_diffs()).get(path, [])[2:]
