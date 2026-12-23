@@ -107,7 +107,24 @@ def close():
             client.folder.cleanup()
 
 
+def discover(work):
+    families = {"python": ("pyright", "pylsp"), "javascript": ("typescript",),
+                "typescript": ("typescript",), "cpp": ("clangd",), "c": ("clangd",),
+                "go": ("go",), "rust": ("rust",)}
+    found = {}
+    for ext in sorted({Path(p).suffix for p in work.files()}):
+        for name in families.get(LANGUAGES.get(ext, "").removesuffix("react"), ()):
+            exe, *args = SERVERS[name]
+            location = shutil.which(exe)
+            if location and not Path(location).resolve().is_relative_to(work.root):
+                found[ext] = [str(Path(location).resolve()), *args]
+                break
+    return found
+
+
 def query(work, server, action, path, line=1, column=1):
+    if isinstance(server, dict):
+        server = server.get(Path(path).suffix)
     files = work.files()
     if not server or action not in METHODS or path not in files:
         raise ValueError("Enable /lsp first and select an indexed file and a supported query.")
@@ -168,12 +185,21 @@ def command(session, arg):
     verb, _, value = arg.partition(" ")
     if not verb:
         print("Active", getattr(opts, "lsp", None) or "off")
-        print("/lsp on " + " | ".join(SERVERS) + "\n/lsp off\n/lsp symbols PATH\n/lsp diagnostics PATH")
+        print("/lsp auto\n/lsp on " + " | ".join(SERVERS) + "\n/lsp off\n/lsp symbols PATH\n/lsp diagnostics PATH")
         print("/lsp hover|definition|references PATH LINE COLUMN")
     elif verb == "off":
         close()
         opts.lsp = None
         print("Language server off.")
+    elif verb == "auto":
+        selected = discover(work)
+        if not selected:
+            raise ValueError("No compatible installed language servers found outside this project.")
+        authorize("Allow on-demand host language servers for this session? They can load project "
+                  "plugins and access the network. " + ascii(selected), "allow")
+        close()
+        opts.lsp = selected
+        print("Enabled on demand for " + ", ".join(selected))
     elif verb == "on":
         if value not in SERVERS:
             raise ValueError("Choose an installed server with /lsp.")

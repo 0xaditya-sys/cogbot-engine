@@ -69,7 +69,8 @@ class RepoIndex:
                     symbols.append((symbol, line))
                     keywords.update(terms(symbol))
 
-            self.semantic.add(path, text, symbols)
+            vector = self.catalog.vector(path, text, symbols, self.semantic.vector)
+            self.semantic.add(path, text, symbols, vector)
             for term in keywords:
                 self.postings[term].add(path)
             self.rows[path] = text, symbols, keywords

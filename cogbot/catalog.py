@@ -9,7 +9,7 @@ from . import syntax
 class Catalog:
     def __init__(self, folder):
         self.folder = folder
-        self.hits = 0
+        self.hits = self.vector_hits = 0
         self.db = None
 
     def __enter__(self):
@@ -18,6 +18,7 @@ class Catalog:
                 self.folder.mkdir(exist_ok=True, parents=True, mode=0o700)
                 self.db = sqlite3.connect(self.folder / "symbols-v1.sqlite", timeout=0.3)
                 self.db.execute("PRAGMA trusted_schema=OFF")
+                self.db.execute("CREATE TABLE IF NOT EXISTS vectors (path TEXT PRIMARY KEY, digest TEXT, data TEXT)")
                 self.db.execute("CREATE TABLE IF NOT EXISTS units (path TEXT PRIMARY KEY, digest TEXT, data TEXT)")
             except (OSError, sqlite3.Error):
                 self.close()
@@ -37,6 +38,25 @@ class Catalog:
                 pass
             finally:
                 self.close()
+
+    def vector(self, path, source, symbols, compute):
+        if not self.db:
+            return None
+        stamp = hashlib.sha256(("v1" + json.dumps(symbols) + source[:24576]).encode()).hexdigest()
+        try:
+            row = self.db.execute("SELECT data FROM vectors WHERE path=? AND digest=?", (path, stamp)).fetchone()
+            if row:
+                value = json.loads(row[0])
+                if isinstance(value, dict) and len(value) <= 160 and all(
+                        len(k) == 24 and type(v) is int and 0 < v < 1000000 for k, v in value.items()):
+                    self.vector_hits += 1
+                    return value
+            vector = compute(path, source, symbols)
+            self.db.execute("INSERT OR REPLACE INTO vectors VALUES (?,?,?)", (path, stamp, json.dumps(vector)))
+            return vector
+        except (sqlite3.Error, ValueError, TypeError, RecursionError):
+            self.close()
+            return None
 
     def unit(self, path, source, declarations):
         if not self.db:

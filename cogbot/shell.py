@@ -413,7 +413,7 @@ class Session:
             if not self.work.edits:
                 self.refresh()
             index = self.work.index()
-            print(f"{len(index.rows)} files · {index.symbol_count} symbols · {self.work.reused} files reused · {index.catalog.hits} cached parses")
+            print(f"{len(index.rows)} files · {index.symbol_count} symbols · {self.work.reused} files reused · {index.catalog.hits} cached parses · {index.catalog.vector_hits} cached vectors")
             print(safe_display(index.search(arg) or "No matches."))
         elif cmd == "/help":
             ui.help_panel(HELP)

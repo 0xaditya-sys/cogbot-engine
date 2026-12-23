@@ -3,6 +3,7 @@ from collections import Counter, defaultdict
 from functools import lru_cache
 from heapq import nlargest
 import math
+import hashlib
 import re
 
 from . import provision
@@ -54,6 +55,11 @@ def matrix_library():
     return numpy
 
 
+def term_id(word):
+    # Persist weighted term identifiers instead of source snippets.
+    return hashlib.blake2b(word.encode(), digest_size=12).hexdigest()
+
+
 class Meaning:
     def __init__(self):
         self.vectors = {}
@@ -68,17 +74,20 @@ class Meaning:
             if not bucket:
                 del self.postings[term]
 
-    def add(self, path, source, symbols):
-        self.cache.clear()
+    def vector(self, path, source, symbols):
         vec = Counter(words(source[:24576]))
         vec.update(list(words(path)) * 4)
         vec.update(list(words(' '.join(name for name, _ in symbols))) * 6)
-        self.vectors[path] = dict(vec.most_common(160))
+        return {term_id(k): v for k, v in vec.most_common(160)}
+
+    def add(self, path, source, symbols, vector=None):
+        self.cache.clear()
+        self.vectors[path] = vector if vector is not None else self.vector(path, source, symbols)
         for term in self.vectors[path]:
             self.postings[term].add(path)
 
     def rank(self, query, limit=10):
-        tokens = tuple(sorted(set(words(query[:600]))))[:32]
+        tokens = tuple(term_id(w) for w in sorted(set(words(query[:600])))[:32])
         if tokens not in self.cache:
             if len(self.cache) >= 32:
                 self.cache.clear()
