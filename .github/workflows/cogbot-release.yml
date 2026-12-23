@@ -159,7 +159,7 @@ jobs:
 
           Extract the full desktop archive into its own folder. Launch Cogbot.exe on Windows or Cogbot on Linux. The Windows app is unsigned. SHA256SUMS and GitHub build provenance cover the release files. Apple Silicon downloads are listed separately after native verification.
 
-          Local model generation now allows up to ten minutes of inactivity by default. Adjust COGBOT_LOCAL_TIMEOUT in seconds for slower machines. Large local tasks use a structured first plan, and autonomous editors send staged work to verification when the final tool step completes.
+          Local model generation now allows up to ten minutes of inactivity by default. Adjust COGBOT_LOCAL_TIMEOUT in seconds for slower machines. Large local tasks use a structured first plan, and autonomous editors send staged work to verification when the final tool step completes. If later edits break a passing step across the same files, Cogbot can restore the earlier proposal and rerun verification and review.
 
           Recover interrupted proposals, select files for review, and rerun verification before applying. New checks cover local JSON schemas, npm locks and common SQL column migrations. Configure extra Docker checks for compilers, type checkers and linters.
 

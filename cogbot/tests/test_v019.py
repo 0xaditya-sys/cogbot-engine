@@ -335,3 +335,45 @@ class Autonomy(unittest.TestCase):
         self.assertIn("Verification required",reply)
         self.assertIn("return 5",work.edits["lib.py"])
         self.assertIn("return 1",(self.root/"lib.py").read_text())
+
+    def test_full_suite_checkpoint_survives_later_regression(self):
+        for case in ("recover", "check-fails", "targeted-only", "incomplete-review"):
+            with self.subTest(case=case):
+                work = Workspace(self.root)
+                plan = [dict(ids=[1], action="change", files=[path], check="call")
+                        for path in ("lib.py", "app.py")]
+                state = dict(goal="Change the return value", requirements=["Change the return value"],
+                             plan=plan, cursor=0, edits={}, review=[], issues=[], test=None)
+                calls, reviews = [], []
+
+                def infer(w, opts, mode, prompt, goal):
+                    if mode == "plan":
+                        reviews.append(w.edits.copy())
+                        return json.dumps([dict(id=1, met=case != "incomplete-review", path="lib.py",
+                                                evidence="L1", reason="inspect changed line")])
+                    if state["cursor"] == 0:
+                        w.edit("lib.py","return 1","return 2")
+                        w.edit("app.py","print(old())","print(old() + 1)")
+                    else:
+                        w.edit("lib.py","return 2","return 3")
+                        w.edit("app.py","print(old() + 1)","print(old() + 2)")
+                    return "proposed"
+
+                def verify(w, cmd, **kwargs):
+                    good = "return 2" in w.edits["lib.py"] and "+ 1" in w.edits["app.py"]
+                    calls.append((cmd[0], good))
+                    return (int(not good or case == "check-fails" and cmd[0] == "ruff"), "status")
+
+                with patch.object(autonomy,"infer",infer), patch.object(runner,"verify",verify), \
+                        patch.object(project,"targeted",return_value=["quick"] if case == "targeted-only" else []):
+                    autonomy.execute(work,self.opts,state,lambda:None,lambda:None)
+                self.assertEqual(len(reviews),1)
+                self.assertEqual(work.edits,reviews[0])
+                self.assertEqual(work.edits,state["edits"])
+                restored = case in ("recover","incomplete-review")
+                self.assertEqual(bool(state.get("restored_step")),restored)
+                self.assertEqual("return 2" in work.edits["lib.py"],restored)
+                self.assertEqual(state["status"], "ready" if case == "recover" else "needs-review")
+                if restored:
+                    self.assertEqual(calls[-3:], [("python",True),("pyright",True),("ruff",True)])
+                self.assertIn("return 1",(self.root/"lib.py").read_text())

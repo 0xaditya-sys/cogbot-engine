@@ -134,6 +134,8 @@ def describe(state, brief=False):
                     f"{len(state.get('replans', []))} replans · reviewer {state.get('reviewer','default')}")
         for trial in state.get("verification", [])[-8:]:
             rows.append(f"  {trial['phase']} · exit {trial['code']} · new failures {trial['new']}")
+    if state.get("restored_step"):
+        rows.append("Restored and retested an earlier step after a regression.")
     if state.get("stalled"):
         rows.append(state["stalled"])
     if state.get("events"):

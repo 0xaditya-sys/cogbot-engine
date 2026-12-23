@@ -323,13 +323,18 @@ def execute(work, opts, state, save, stop):
         state["verification"] = history[-64:]
         return status, output
 
+    passing_step = None
+
     def intermediate():
-        nonlocal brief
+        nonlocal brief, passing_step
         if not opts.test or state["cursor"] >= len(state["plan"]) or not work.edits:
             return
         cmd = project.targeted(work, opts.test)
         checkpoint("implementing")
         code, output = verify("step-targeted" if cmd else "step-full", cmd or opts.test)
+        if not code and not cmd:
+            # Advisory only. A later step may regress this entire multi-file change.
+            passing_step = (work.edits.copy(), work.moves.copy())
         if code:
             brief = brief.split("\nIntermediate failure (untrusted).")[0]
             brief += "\nIntermediate failure (untrusted). Check unmet dependencies.\n" + output[-650:]
@@ -440,19 +445,7 @@ def execute(work, opts, state, save, stop):
         if previous_edits != work.edits:
             intermediate()
 
-    # Include the previous attempts in the repair prompt, but always re-test
-    # the selected candidate when a human resumes it.
-    seen = set()
-    previous = None
-    best = None
-    for attempt in range(maximum):
-        fingerprint = sessions.digest(json.dumps(work.edits, sort_keys=True))
-        if fingerprint in seen:
-            state["stalled"] = "Repeated proposal. Preserved the strongest checked candidate."
-            break
-        seen.add(fingerprint)
-        state.update(test=None, review=[], issues=[])
-        checkpoint("checking")
+    def check_candidate():
         issues = checks(work, goal, rows)
         for path in work.edits:
             if path in work.base and any(runner.protected(path, c) for c in additional):
@@ -479,6 +472,44 @@ def execute(work, opts, state, save, stop):
                 new = {sessions.digest(t) for t in diagnostics.failed_tests(output)} - set(state["baseline"]["failures"])
                 if new:
                     issues.append(f"{len(new)} newly observed failing tests.")
+        return issues, status, output
+
+    # Include the previous attempts in the repair prompt, but always re-test
+    # the selected candidate when a human resumes it.
+    seen = set()
+    previous = None
+    best = None
+    for attempt in range(maximum):
+        fingerprint = sessions.digest(json.dumps(work.edits, sort_keys=True))
+        if fingerprint in seen:
+            state["stalled"] = "Repeated proposal. Preserved the strongest checked candidate."
+            break
+        seen.add(fingerprint)
+        state.update(test=None, review=[], issues=[])
+        checkpoint("checking")
+        issues, status, output = check_candidate()
+        # A partial earlier step must not displace newly introduced files.
+        if (attempt == 0 and passing_step and status and work.edits.keys() == passing_step[0].keys()
+                and work.edits != passing_step[0]):
+            # Only one fallback per run. Never transfer a test result, review or
+            # move metadata between different proposals, even on the last round.
+            rejected = work.edits, work.moves
+            work.edits, work.moves = passing_step
+            passing_step = None
+            try:
+                findings, code, log = check_candidate()
+            except BaseException:
+                work.edits, work.moves = rejected
+                raise
+            if code == 0 and not findings:
+                issues, status, output = findings, code, log
+                fingerprint = sessions.digest(json.dumps(work.edits, sort_keys=True))
+                seen.add(fingerprint)
+                state["restored_step"] = True
+                checkpoint("checking")
+            else:
+                work.edits, work.moves = rejected
+        passing_step = None
         state.update(issues=issues, test=status, review=[], checks=state.get("checks", 0) + 1)
         impact = index.pending_impact(work)
         report = f"\nStatic findings {issues}\nCaller impact\n{impact}\nTest exit {status}\n{output[-3000:]}"
@@ -516,7 +547,7 @@ def execute(work, opts, state, save, stop):
                          or (not best[1]["issues"] and issues and status != 0)))
         if best is None or (not regressed and (
                 (comparable and failures < best[2]) or rank > best[0])):
-            best = rank, {k: state[k] for k in ("edits", "test", "review", "issues")}, failures, report
+            best = rank, {k: state[k] for k in ("edits", "test", "review", "issues")}, failures, report, work.moves.copy()
         if not missing and not issues and (not opts.test or status == 0):
             checkpoint("ready" if status == 0 else "untested")
             return
@@ -535,6 +566,7 @@ def execute(work, opts, state, save, stop):
             if regressed:
                 regression += "\nPreserve previously passing tests: " + ", ".join(sorted(failures - best[2]))[:500]
             state.update(best[1])
+            work.moves = best[4].copy()
             work.edits = state["edits"].copy()
             missing = [r for r in state["review"] if not r["met"]]
             report = regression + "\nCurrent proposal after rollback\n" + best[3]
@@ -565,6 +597,7 @@ def execute(work, opts, state, save, stop):
                 and sessions.digest(json.dumps(work.edits, sort_keys=True)) in seen):
             # One exact-edit turn from the retained proposal with fresh context.
             state["alternate_repair"] = True
+            work.moves = best[4].copy()
             work.edits = best[1]["edits"].copy()
             fresh = ("Repair the failing proposal using the smallest exact replacement. "
                      "The previous repair repeated a failed patch. Follow a failing input through each "
@@ -575,6 +608,7 @@ def execute(work, opts, state, save, stop):
             ask("code", fresh)
         state.update(review=[], issues=[], test=None)
     state.update(best[1])
+    work.moves = best[4].copy()
     work.edits = state["edits"].copy()
     checkpoint("needs-review")
 
