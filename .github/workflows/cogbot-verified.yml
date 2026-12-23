@@ -2,7 +2,7 @@ name: Cogbot verified benchmark
 on:
   workflow_dispatch:
   push:
-    branches: [cogbot-v0.15]
+    branches: [cogbot-v0.19, cogbot-v0.15]
     paths: [".github/workflows/cogbot-verified.yml"]
 permissions:
   contents: read
@@ -59,7 +59,7 @@ jobs:
           with open("control.jsonl","w") as f:
               print(json.dumps(dict(instance_id=key, model_name_or_path="reference", model_patch=row["patch"])), file=f)
           PY
-          python -m swebench.harness.run_evaluation --dataset_name princeton-nlp/SWE-bench_Verified \
+          python cogbot/bench/local_grade.py --dataset_name princeton-nlp/SWE-bench_Verified \
             --predictions_path control.jsonl --instance_ids "$INSTANCE" --max_workers 1 --run_id control
           python - <<'PY'
           import json, glob, os
@@ -69,5 +69,5 @@ jobs:
                   for path in glob.glob("logs/"+pattern, recursive=True):
                       print(path, open(path,errors="replace").read()[-3500:])
               raise SystemExit("Reference patch failed verification")
-          print("One upstream reference fix passed. No Cogbot prediction was scored.")
+          print("One upstream reference fix passed under local transport. No Cogbot prediction was scored.")
           PY
