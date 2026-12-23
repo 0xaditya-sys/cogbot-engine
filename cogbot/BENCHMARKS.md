@@ -8,6 +8,24 @@ Large-repository performance remains a limitation. On Astropy 14539, the [origin
 
 ## 0.19.0 pilot
 
+All 20 reference patches passed the judge. None of the three clients solved an issue under these conditions. The high error rate makes this pilot useful for diagnosing reliability problems. It cannot establish competitive parity or typical performance with other models.
+
+| Client | Solved | Multi-file solved | Client errors | Timeouts | Empty patches | Graded but unresolved |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cogbot 0.18.0 | 0/20 | 0/10 | 19 | 0 | 0 | 1 |
+| Cogbot 0.19.0 | 0/20 | 0/10 | 19 | 0 | 0 | 1 |
+| OpenCode 1.14.48 | 0/20 | 0/10 | 0 | 7 | 12 | 1 |
+
+All three clients produced a graded patch on SymPy 13091. Each patch failed the judge. An empty patch means that the run returned no eligible change. Original Cogbot client errors do not include detailed exception traces, so we cannot attribute all 19 to the same cause.
+
+The [80 per-issue records](bench/results/v0.19.0-pilot/matched/trials.jsonl) contain one reference and three agent outcomes for each case. The [GitHub summary](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/51242748365) uses Gemma 4 E4B on CPU runners. The full 100-issue comparison with additional clients remains pending. To reproduce the aggregate from the repository root, run
+
+```sh
+python -I cogbot/bench/pilot.py --summary cogbot/bench/results/v0.19.0-pilot --size 20
+```
+
+### Controls and method
+
 The [live Docker run](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/51240873485) passed the pricing and inventory scenarios on Qwen3.5 9B and Gemma 4 E4B. Inventory includes withheld checks. These are two familiar regression tasks. The local 20,000-file retrieval test found the requested producer, caller and tests for all 100 lookups and reparsed one changed file. Neither test provides a competitive ranking.
 
 The [reference checks](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/51241843114) validated the frozen manifest and the upstream fixes for SymPy 24443 and Requests 1724. For the legacy Requests checkout, four tests use a loopback HTTP and HTTPS fixture with an ephemeral certificate. No test assertions are removed. This is a modified evaluation environment. Results should be reported separately from official SWE-bench scores.
