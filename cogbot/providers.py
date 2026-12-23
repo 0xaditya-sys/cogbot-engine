@@ -1,5 +1,7 @@
 """Provider-specific HTTP transport. Secrets are headers, never query parameters."""
 import json
+import os
+import socket
 import urllib.request
 import urllib.error
 from http.client import HTTPException
@@ -41,6 +43,21 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         raise RuntimeError("Refused provider redirect.")
 
 
+class ProviderTimeout(Unavailable):
+    """A connected model may need more time to produce its first result."""
+
+
+def request_timeout(base, path, body):
+    if body is None or path == "/api/show":
+        return 20
+    if base.startswith("http://127.0.0.1:") and path == "/chat/completions":
+        raw = os.environ.get("COGBOT_LOCAL_TIMEOUT", "600")
+        if not (raw.isascii() and raw.isdigit() and len(raw) <= 4 and 1 <= int(raw) <= 3600):
+            raise ValueError("COGBOT_LOCAL_TIMEOUT must be 1 to 3600 seconds.")
+        return int(raw)
+    return 120
+
+
 def exchange(base, key, path, body=None, *, claude=False, emit=None, meter=None):
     headers = {"Content-Type": "application/json"}
     if claude:
@@ -56,8 +73,9 @@ def exchange(base, key, path, body=None, *, claude=False, emit=None, meter=None)
     handlers = [NoRedirect()]
     if base.startswith("http://127.0.0.1:"):
         handlers.append(urllib.request.ProxyHandler({}))
+    timeout = request_timeout(base, path, body)
     try:
-        with urllib.request.build_opener(*handlers).open(req, timeout=20 if body is None else 120) as response:
+        with urllib.request.build_opener(*handlers).open(req, timeout=timeout) as response:
             if emit is not None and response.headers.get_content_type() == "text/event-stream":
                 data = assemble(response, emit, claude)
             else:
@@ -76,7 +94,11 @@ def exchange(base, key, path, body=None, *, claude=False, emit=None, meter=None)
         }.get(exc.code, "Check provider availability and model access.")
         error = Unavailable if exc.code in (408, 429, 500, 502, 503, 504) else RuntimeError
         raise error(f"Provider HTTP {exc.code}. {hint}") from None
-    except (OSError, HTTPException):
+    except (OSError, HTTPException) as exc:
+        if isinstance(getattr(exc, "reason", exc), (TimeoutError, socket.timeout)):
+            hint = (" Set COGBOT_LOCAL_TIMEOUT in seconds or use a smaller model."
+                    if path == "/chat/completions" and base.startswith("http://127.0.0.1:") else "")
+            raise ProviderTimeout(f"Provider timed out after {timeout}s without a response." + hint) from None
         raise Unavailable(f"Could not connect to {base}. Check the server and network.") from None
     except ValueError:
         raise RuntimeError("Invalid JSON response from provider.") from None

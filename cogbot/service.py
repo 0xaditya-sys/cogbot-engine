@@ -228,13 +228,14 @@ class Service(ThreadingHTTPServer):
                     state = autonomy.verified(work, opts, task, lambda row: event("phase", row), check,
                                               parallel=mode == "parallel", resume=resume,
                                               checkpoint=checkpoint, retain=True)
-                except providers.Unavailable:
+                except providers.Unavailable as exc:
                     if recovery is None:
                         raise
                     check()
                     self.stage(work, recovery["edits"])
+                    reason = "Provider timed out." if isinstance(exc, providers.ProviderTimeout) else "Provider unavailable."
                     state = dict(recovery, status="paused", test=None, review=[],
-                                 issues=["Provider unavailable. Retry from this checkpoint."])
+                                 issues=[reason + " Retry from this checkpoint."])
                 except ValueError:
                     raise Problem(422, "Autonomous verification failed. Prior session preserved.") from None
                 answer = jobs.describe(dict(state, id=session.id))
@@ -470,6 +471,8 @@ class Handler(BaseHTTPRequestHandler):
             error = dict(error=str(exc), status=exc.status)
         except (BrokenPipeError, ConnectionResetError):
             return
+        except providers.ProviderTimeout:
+            error = dict(error="Provider timed out. Check the local inference timeout and model size.", status=504)
         except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
             error = dict(error="Check provider, model or workspace availability.", status=502)
         except Exception:

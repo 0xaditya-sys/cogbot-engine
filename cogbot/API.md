@@ -1,6 +1,6 @@
-# Local API and SDKs · v0.19.0
+# Local API and SDKs · v0.19.1
 
-Install the [Python wheel](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.19.0/cogbot_sdk-0.19.0-py3-none-any.whl) with pip or the [Node package](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.19.0/cogbot-sdk-0.19.0.tgz) with npm. Import Cogbot from `cogbot_sdk` in Python or `cogbot-sdk` in TypeScript. Source examples below use the [Python](sdk.py) and [TypeScript](sdk.ts) modules directly from a checkout.
+Install the [Python wheel](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.19.1/cogbot_sdk-0.19.1-py3-none-any.whl) with pip or the [Node package](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.19.1/cogbot-sdk-0.19.1.tgz) with npm. Import Cogbot from `cogbot_sdk` in Python or `cogbot-sdk` in TypeScript. Source examples below use the [Python](sdk.py) and [TypeScript](sdk.ts) modules directly from a checkout.
 
 ## Start a server
 
@@ -122,7 +122,7 @@ On a trusted remote machine run `cogbot serve --lite --background --provider oll
 
 From your workstation, use `cogbot tunnel dev@box --listen-port 8765` with a previously verified OpenSSH host key. Use the remote startup object with either SDK unchanged. Use `sessions()` to rediscover sessions and `get` to refresh the selected one. Ending the tunnel leaves the remote process running. Call `shutdown()` to end it.
 
-Use prompt modes `auto` or `parallel` to plan, edit, check, repair and review. A `phase` event gives the current step, total steps, files and suite run count. A failed verification can retain a review-only proposal. The server withholds unsafe, sensitive or oversized results. A successful result still requires manual approval, and file or Git changes since verification invalidate it. The test command must be explicit and the server enforces Docker isolation. The Python client defaults to a 300-second socket timeout. Increase it for long suites. Use the same revision to cancel an active turn.
+Use prompt modes `auto` or `parallel` to plan, edit, check, repair and review. A `phase` event gives the current step, total steps, files and suite run count. A failed verification can retain a review-only proposal. The server withholds unsafe, sensitive or oversized results. A successful result still requires manual approval, and file or Git changes since verification invalidate it. The test command must be explicit and the server enforces Docker isolation. The Python client defaults to a 900-second socket timeout. Increase it for long suites. Use the same revision to cancel an active turn.
 
 ## Events and errors
 
@@ -137,7 +137,7 @@ data: {"characters":12}
 
 ```
 
-Errors contain `status` and `error`. Before streaming starts, HTTP codes include 400 for invalid requests, 401 for authentication, 403 for permission failures, 404 for missing resources, 409 for stale, busy or blocked operations, 422 for withheld results and 502 for provider or workspace errors. After streaming starts the same body travels in the terminal error event. A stream with no terminal event is incomplete.
+Errors contain `status` and `error`. Before streaming starts, HTTP codes include 400 for invalid requests, 401 for authentication, 403 for permission failures, 404 for missing resources, 409 for stale, busy or blocked operations, 422 for withheld results and 502 for provider or workspace errors and 504 for a provider timeout. After streaming starts the same body travels in the terminal error event. A stream with no terminal event is incomplete.
 
 ## Reproduce the offline checks
 

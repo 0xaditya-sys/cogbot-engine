@@ -294,3 +294,44 @@ class Autonomy(unittest.TestCase):
         self.assertEqual(sum(c["multiple"] for c in cohort),10)
         with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
             pilot.summarize(self.root,20)
+
+    def test_local_read_timeout_and_wrapped_socket_error(self):
+        import os
+        import urllib.error
+        local = "http://127.0.0.1:11434/v1"
+        with patch.dict(os.environ, {"COGBOT_LOCAL_TIMEOUT":"321"}):
+            self.assertEqual(providers.request_timeout(local, "/chat/completions", {}), 321)
+            self.assertEqual(providers.request_timeout("https://example.org", "/chat/completions", {}), 120)
+            self.assertEqual(providers.request_timeout(local, "/models", None), 20)
+            with patch("urllib.request.build_opener") as opener:
+                opener.return_value.open.side_effect = urllib.error.URLError(TimeoutError())
+                with self.assertRaisesRegex(providers.ProviderTimeout,"321s"):
+                    providers.request(local,"fixture",{})
+                self.assertEqual(opener.return_value.open.call_args.kwargs["timeout"],321)
+                self.assertEqual(opener.return_value.open.call_count,1)
+        with patch.dict(os.environ, {"COGBOT_LOCAL_TIMEOUT":"-5"}), self.assertRaises(ValueError):
+            providers.request_timeout(local, "/chat/completions", {})
+
+    def test_large_ollama_plan_is_single_structured_request(self):
+        self.opts.provider = "ollama"
+        self.put("large.py", "# padding\n"*800)
+        work = Workspace(self.root)
+        expected = [dict(ids=[1],action="change fee",files=["lib.py"],check="verify rate")]
+        with patch.object(engine,"request",return_value=dict(role="assistant",content=json.dumps(expected))) as http:
+            reply = autonomy.infer(work,self.opts,"plan",autonomy.PLAN+"\nFix fee","Fix fee")
+            self.assertEqual(http.call_count,1)
+            body = http.call_args.args[2]
+            self.assertNotIn("tools", body)
+            self.assertEqual(body["response_format"]["json_schema"]["schema"],autonomy.checklist(False))
+            self.assertEqual(autonomy.plan(reply,["Fix fee"],work),expected)
+            self.assertFalse(work.edits)
+
+    def test_step_limit_retains_only_validated_autonomous_edits(self):
+        self.opts.steps = 1
+        work = Workspace(self.root)
+        call = ("cog_edit","x",dict(path="lib.py",old="return 1",new="return 5"))
+        with patch.object(engine,"chat_step",return_value=({},None,[call])):
+            reply = autonomy.infer(work,self.opts,"code","Change fee","Change fee")
+        self.assertIn("Verification required",reply)
+        self.assertIn("return 5",work.edits["lib.py"])
+        self.assertIn("return 1",(self.root/"lib.py").read_text())

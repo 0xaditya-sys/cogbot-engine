@@ -159,6 +159,8 @@ jobs:
 
           Extract the full desktop archive into its own folder. Launch Cogbot.exe on Windows or Cogbot on Linux. The Windows app is unsigned. SHA256SUMS and GitHub build provenance cover the release files. Apple Silicon downloads are listed separately after native verification.
 
+          Local model generation now allows up to ten minutes of inactivity by default. Adjust COGBOT_LOCAL_TIMEOUT in seconds for slower machines. Large local tasks use a structured first plan, and autonomous editors send staged work to verification when the final tool step completes.
+
           Recover interrupted proposals, select files for review, and rerun verification before applying. New checks cover local JSON schemas, npm locks and common SQL column migrations. Configure extra Docker checks for compilers, type checkers and linters.
 
           Build integrations with the [Python and TypeScript clients]($base/blob/$TAG/cogbot/API.md), stream verified autonomous tasks and resume remote sessions over SSH. [Agent profiles]($base/blob/$TAG/cogbot/INTEGRATIONS.md) support provider fallback, file scopes, permissions, plugins, workflows and OAuth for remote MCP. GitHub draft creation and advisory reviews are opt-in.
@@ -168,7 +170,7 @@ jobs:
           ![Cogbot workspace]($base/releases/download/$TAG/Cogbot-Preview.png)
           EOF
           gh release create "$TAG" release-out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
-            --title "Cogbot $TAG · Autonomous recovery and multi-file verification" --notes-file notes.md
+            --title "Cogbot $TAG · Local inference and autonomous planning fixes" --notes-file notes.md
           test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$TAG"
   public-desktop:
     needs: [publish, build]
@@ -236,15 +238,15 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          irm https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.18.0/install.ps1 | iex
-          if ((cogbot version) -ne 'Cogbot 0.18.0') { throw 'Missing previous version' }
+          irm https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.19.0/install.ps1 | iex
+          if ((cogbot version) -ne 'Cogbot 0.19.0') { throw 'Missing previous version' }
           cogbot update
           if ($LASTEXITCODE -ne 0 -or (cogbot version) -ne "Cogbot $($env:EXPECTED.Substring(1))") { throw 'Update failed' }
           $rollback = & cogbot rollback 2>&1
           $status = $LASTEXITCODE
           $rollback | Write-Host
           if ($status -ne 0 -or ($rollback -join " ") -match "not recognized") { throw 'Rollback command failed' }
-          if ((cogbot version) -ne 'Cogbot 0.18.0') { throw 'Rollback failed' }
+          if ((cogbot version) -ne 'Cogbot 0.19.0') { throw 'Rollback failed' }
   public-archives:
     needs: [publish, build]
     runs-on: ubuntu-latest

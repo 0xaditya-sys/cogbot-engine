@@ -3,7 +3,7 @@
   "displayName": "Cogbot",
   "description": "Ask about code, explain diagnostics, suggest inline completions and review multi-file edits with the Cogbot CLI.",
   "publisher": "0xaditya-sys",
-  "version": "0.19.0",
+  "version": "0.19.1",
   "license": "SEE LICENSE IN LICENSE.txt",
   "engines": {"vscode": "^1.95.0"},
   "categories": ["Other"],

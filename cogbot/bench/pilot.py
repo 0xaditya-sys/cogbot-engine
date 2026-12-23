@@ -49,7 +49,11 @@ def worker(root, agent, prompt):
     work = Workspace(root)
     state = dict(options=project.options(opts), goal=prompt, requirements=[prompt], plan=[], cursor=0,
                  review=[], test=None, issues=[], edits={})
-    autonomy.execute(work, opts, state, lambda: None, lambda: None)
+    def progress():
+        # Avoid logging issue text, source or model responses.
+        print(json.dumps(dict(type="phase", status=state["status"], cursor=state["cursor"],
+                              staged=len(work.edits), rounds=len(state.get("rounds", [])))), flush=True)
+    autonomy.execute(work, opts, state, progress, lambda: None)
     if work.edits:
         work.apply()
     for calls, inp, out, _, _, _ in opts.usage.rows.values():
@@ -97,6 +101,16 @@ def trial(source, name, prompt, limit, baseline):
             status, trace, peak = external(name, root, prompt, limit)
         result = dict(client=name, seconds=round(time.monotonic()-start,2), tokens=tokens(name if
                       not name.startswith("cogbot") else "cogbot",trace), peak_kib=peak, exit=status)
+        if name.startswith("cogbot"):
+            import re
+            stages = [json.loads(line) for line in trace.splitlines() if line.startswith(b'{"type": "phase",')]
+            if stages:
+                result["last_phase"] = stages[-1]["status"]
+            if status and status != "timeout":
+                # Retain exception type only, never provider payloads.
+                final = trace.decode(errors="replace").splitlines()[-1:] or [""]
+                error = re.match(r"^([A-Za-z_][A-Za-z0-9_.]{0,100}):", final[0])
+                result["exception"] = error[1] if error else "unknown"
         if status:
             return result, ""
         subprocess.run(git+["add","-N","--","."],cwd=root,env=env,check=True, timeout=60)

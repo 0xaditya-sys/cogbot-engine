@@ -17,7 +17,7 @@ def _path(session):
 
 
 class Cogbot:
-    def __init__(self, url, token, *, timeout=300):
+    def __init__(self, url, token, *, timeout=900):
         match = re.fullmatch(r"http://127\.0\.0\.1:([0-9]{1,5})", url)
         if not match or not 1 <= int(match[1]) <= 65535:
             raise ValueError("Expected Cogbot loopback URL")

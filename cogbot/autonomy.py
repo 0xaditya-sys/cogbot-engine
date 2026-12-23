@@ -203,6 +203,8 @@ def infer(work, opts, mode, prompt, goal):
             local.usage = copy(opts.usage)
             local.usage.opts = local
     local.no_save, local.repairing, local.access = True, True, "files"
+    local.autonomous_turn = True
+    local.lookup_goal = goal
     local.steps = min(opts.steps, 12)
     small = sum(len(p)+len(src)+8 for p, src in work.files().items()) < 6000
     local.target_context = None
@@ -211,6 +213,9 @@ def infer(work, opts, mode, prompt, goal):
     if mode == "plan":
         reviewing = prompt.startswith(REVIEW)
         local.checklist = checklist(reviewing)
+        # Large tasks already have project evidence in their brief. Avoid requesting
+        # exploratory tool batches before the first edit on small local CPU models.
+        local.structured_plan = not small and prompt.startswith(PLAN)
         if (reviewing and opts.runtime == "hermes" and opts.provider == "ollama"
                 and (small or local.target_context)):
             refs = references(changed_lines(work))

@@ -2,19 +2,19 @@
 
 Cogbot is a coding assistant for the browser, desktop and terminal. Plan changes, run parallel coding tasks, and review edits across files before applying them.
 
-### Cogbot 0.19.0
+### Cogbot 0.19.1
 
 Recover a paused autonomous task, review the changes and verify the exact proposal before applying it. The [0.19 guide](cogbot/README.md) covers extra compiler and lint checks, local semantic indexing, concurrent sessions and approval rules. See the [evaluation notes](cogbot/BENCHMARKS.md) for test scope and limitations.
 
 Connect a [Python or TypeScript client](cogbot/API.md) to a local or SSH-forwarded server. Run verified tasks, follow tool activity and review a specific revision before applying it. [Configure agents and integrations](cogbot/INTEGRATIONS.md) for model routing, reusable workflows, plugins, remote MCP and GitHub automation.
 
-[Windows x64](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.19.0/Cogbot-Windows-x64.zip) · [Linux x64](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.19.0/Cogbot-Linux-x64.tar.gz) · [Apple Silicon availability](https://github.com/0xaditya-sys/cogbot-engine/releases/tag/v0.19.0) · [VS Code extension](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.19.0/Cogbot.vsix) · [Checksums and provenance](https://github.com/0xaditya-sys/cogbot-engine/releases/tag/v0.19.0)
+[Windows x64](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.19.1/Cogbot-Windows-x64.zip) · [Linux x64](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.19.1/Cogbot-Linux-x64.tar.gz) · [Apple Silicon availability](https://github.com/0xaditya-sys/cogbot-engine/releases/tag/v0.19.1) · [VS Code extension](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.19.1/Cogbot.vsix) · [Checksums and provenance](https://github.com/0xaditya-sys/cogbot-engine/releases/tag/v0.19.1)
 
 Extract the desktop archive into a new folder. Launch **Cogbot.exe** on Windows or **Cogbot** on Linux. The Windows app is unsigned. The Apple Silicon archive is listed separately after macOS verification. Connect a local or hosted model in Settings. Docker with a prepared Linux image enables isolated verification.
 
 The [client guide](cogbot/README.md) covers the full-screen terminal, selection-aware VS Code commands, ACP, split diffs, selective review, thread forks, message search and opt-in desktop updates. See the [test scope](cogbot/BENCHMARKS.md) for evaluation limits.
 
-![Cogbot workspace](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.19.0/Cogbot-Preview.png)
+![Cogbot workspace](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.19.1/Cogbot-Preview.png)
 
 ### Stable release for PowerShell
 

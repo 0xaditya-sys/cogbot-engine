@@ -26,7 +26,7 @@ const assert = require("node:assert/strict");
     assert.equal(await page.evaluate(()=>typeof window.Terminal),"function");
     assert.equal(await page.evaluate(()=>window.cogbotDesktop.platform),process.platform);
     assert.equal(await desktop.evaluate(({app})=>app.isPackaged),true);
-    assert.equal(await desktop.evaluate(({app})=>app.getVersion()),"0.19.0");
+    assert.equal(await desktop.evaluate(({app})=>app.getVersion()),"0.19.1");
     await page.screenshot({animations:"disabled",path:"captures/windows.png"});
     await page.keyboard.press("Control+Equal");
     await page.waitForFunction(async()=> (await window.cogbotDesktop.recent()).zoom>1);

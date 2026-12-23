@@ -1,10 +1,13 @@
-# Cogbot v0.19.0
+# Cogbot v0.19.1
 
 The [local API guide](API.md) covers the server, Python and TypeScript clients, session revisions, streaming and explicit approvals. See [agent and integration setup](INTEGRATIONS.md) for provider routing, tool permissions, private plugins and opt-in GitHub automation.
 
-[Windows x64](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.19.0/Cogbot-Windows-x64.zip) · [Linux x64](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.19.0/Cogbot-Linux-x64.tar.gz) · [Apple Silicon availability](https://github.com/0xaditya-sys/cogbot-engine/releases/tag/v0.19.0) · [VS Code extension](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.19.0/Cogbot.vsix) · [Checksums and provenance](https://github.com/0xaditya-sys/cogbot-engine/releases/tag/v0.19.0)
+[Windows x64](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.19.1/Cogbot-Windows-x64.zip) · [Linux x64](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.19.1/Cogbot-Linux-x64.tar.gz) · [Apple Silicon availability](https://github.com/0xaditya-sys/cogbot-engine/releases/tag/v0.19.1) · [VS Code extension](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.19.1/Cogbot.vsix) · [Checksums and provenance](https://github.com/0xaditya-sys/cogbot-engine/releases/tag/v0.19.1)
 
 ## New in 0.19
+
+Version 0.19.1 raises the local generation inactivity timeout to 600 seconds. Set `COGBOT_LOCAL_TIMEOUT` to an integer from 1 through 3600 to change it. Hosted providers retain the 120-second limit. Large portable Ollama tasks use a structured plan from repository evidence. An autonomous editor that reaches its step budget with pending edits passes them to the usual checks and review.
+
 
 - Auto and Parallel now feed failed checks, relevant symbols and unedited consumers back into repair. When workers introduce a new dependency on each other, Cogbot rolls back that group and retries in order. Long portable conversations drop older tool exchanges as complete units, retaining the task and latest tool results.
 - Configure extra commands in **Project tests → Autonomous task settings**, one per line. From the CLI, repeat `--check` before `--test`. Supply executable names and arguments, with shell-style quoting for spaces. Each check runs separately on a fresh copy of the same proposed changes. Use an image with the necessary tools and dependencies already installed.
@@ -69,7 +72,7 @@ Run `/hunks` again before each new selection. Use `/diff` and `/impact` to revie
 
 ## Open a project
 
-**Windows x64** — [Download Cogbot-Windows-x64.zip](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.19.0/Cogbot-Windows-x64.zip). Check the [SHA256SUMS and build provenance](https://github.com/0xaditya-sys/cogbot-engine/releases/tag/v0.19.0). Extract the entire ZIP into a new directory. Open `Cogbot.exe` and keep the other files and folders beside it. The executable is unsigned. The app bundles Electron and the portable Python engine. Bring a local model server or hosted model credentials. Git and Docker are separate tools for version control and isolated test execution.
+**Windows x64** — [Download Cogbot-Windows-x64.zip](https://github.com/0xaditya-sys/cogbot-engine/releases/download/v0.19.1/Cogbot-Windows-x64.zip). Check the [SHA256SUMS and build provenance](https://github.com/0xaditya-sys/cogbot-engine/releases/tag/v0.19.1). Extract the entire ZIP into a new directory. Open `Cogbot.exe` and keep the other files and folders beside it. The executable is unsigned. The app bundles Electron and the portable Python engine. Bring a local model server or hosted model credentials. Git and Docker are separate tools for version control and isolated test execution.
 
 Select a project at first launch. Cogbot remembers recent folder paths, zoom and cursor preference in the current OS profile. Subsequent launches reopen the last available project. Ctrl+O opens another project in its own window. Ctrl+B toggles the sidebar. Ctrl+, opens Settings. Ctrl+Plus and Ctrl+Minus zoom the workspace. Ctrl+0 resets zoom. F11 toggles full screen.
 
@@ -91,7 +94,7 @@ python -I cogbot/start.py desktop --lite --repo "/path/to/project"
 
 Web mode opens the browser on a random loopback port. Use `--no-open` in web mode to print the URL, or `--listen-port 8160` to pin the dashboard port. Keep the link private. Its fragment grants access to project data and approval actions for this launch. Stop the server with Ctrl+C. Desktop mode opens a dedicated Electron window. Closing a window stops its workspace server unless that window is monitoring active background tasks.
 
-**Full Cogbot** — Install from this branch with `python -I cogbot/install.py`, confirm `cogbot --version` shows 0.19.0, then run `cogbot web` or `cogbot` inside your project. For the installed `cogbot desktop` command, set `COGBOT_DESKTOP_PATH` to the absolute path of the desktop executable. The release installers below follow the latest stable tag. For a portable-only installation use `python -I cogbot/install.py --lite` and keep `--lite` on launch commands.
+**Full Cogbot** — Install from this branch with `python -I cogbot/install.py`, confirm `cogbot --version` shows 0.19.1, then run `cogbot web` or `cogbot` inside your project. For the installed `cogbot desktop` command, set `COGBOT_DESKTOP_PATH` to the absolute path of the desktop executable. The release installers below follow the latest stable tag. For a portable-only installation use `python -I cogbot/install.py --lite` and keep `--lite` on launch commands.
 
 ## What changed in 0.16
 
