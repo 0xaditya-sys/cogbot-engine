@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [cogbot-v0.19, cogbot-v0.15]
-    paths: [".github/workflows/cogbot-verified.yml"]
+    paths: [".github/workflows/cogbot-verified.yml", "cogbot/bench/loopback.py"]
 permissions:
   contents: read
 jobs:
@@ -67,7 +67,7 @@ jobs:
           if not any(r.get("resolved_ids")==[os.environ["INSTANCE"]] for r in reports):
               for pattern in ("**/report.json", "**/test_output.txt", "**/run_instance.log"):
                   for path in glob.glob("logs/"+pattern, recursive=True):
-                      print(path, open(path,errors="replace").read()[-3500:])
+                      print(path, open(path,errors="replace").read()[-9000:])
               raise SystemExit("Reference patch failed verification")
           print("One upstream reference fix passed under local transport. No Cogbot prediction was scored.")
           PY
