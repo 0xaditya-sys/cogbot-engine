@@ -167,6 +167,8 @@ jobs:
 
           Use **cogbot tui** for the full-screen terminal or **cogbot acp** for compatible editors. Install the CLI and run **cogbot setup** before using the VSIX. All proposed file writes require approval. See the [guide]($base/blob/$TAG/cogbot/README.md) for platform limits, supported model connections and Docker setup.
 
+          **Test scope.** Both local models passed the two small multi-file scenarios. The larger Astropy diagnostic ran out of time before returning a patch. Keep a reviewer in the loop and run project-specific checks before merging. See [evaluation results]($base/blob/main/cogbot/BENCHMARKS.md).
+
           ![Cogbot workspace]($base/releases/download/$TAG/Cogbot-Preview.png)
           EOF
           gh release create "$TAG" release-out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \

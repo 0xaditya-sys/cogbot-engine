@@ -1,5 +1,13 @@
 # Cogbot 0.19 evaluation
 
+## What changed in 0.19.1
+
+The [release candidate](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/51250324549) passed both the two-file pricing and three-file inventory tasks on Qwen3.5 9B and Gemma 4 E4B. Each inventory run passed the withheld tests. On the [first pricing attempt](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/51247799257/job/158299532522), Gemma changed the units after an intermediate step passed. Cogbot blocked the broken edit but lost the passing version. With the recovery fix, [the pricing rerun](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/51250324549/job/158307871553) restored that earlier step, reran checks and passed review.
+
+Large-repository performance remains a limitation. On Astropy 14539, the [original diagnostic](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/51246758745) hit the local response deadline. The [next run](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/51247799250) completed planning but stopped on an incomplete model response. After adding bounded recovery for truncated responses, the [final diagnostic](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/51250324443) reached editing and timed out after 900 seconds without returning a patch for grading. These independent diagnostics do not replace any original trial. We have no 20-issue score for 0.19.1.
+
+## 0.19.0 pilot
+
 The [live Docker run](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/51240873485) passed the pricing and inventory scenarios on Qwen3.5 9B and Gemma 4 E4B. Inventory includes withheld checks. These are two familiar regression tasks. The local 20,000-file retrieval test found the requested producer, caller and tests for all 100 lookups and reparsed one changed file. Neither test provides a competitive ranking.
 
 The [reference checks](https://github.com/0xaditya-sys/cogbot-engine/actions/runs/51241843114) validated the frozen manifest and the upstream fixes for SymPy 24443 and Requests 1724. For the legacy Requests checkout, four tests use a loopback HTTP and HTTPS fixture with an ephemeral certificate. No test assertions are removed. This is a modified evaluation environment. Results should be reported separately from official SWE-bench scores.
