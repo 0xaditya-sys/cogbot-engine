@@ -1,0 +1,90 @@
+name: Cogbot real issue pilot
+on:
+  workflow_dispatch:
+    inputs:
+      cohort:
+        type: choice
+        options: ['20', '100']
+        default: '20'
+      include_extra_clients:
+        type: boolean
+        default: false
+  push:
+    branches: [cogbot-v0.19]
+    paths: [".github/workflows/cogbot-pilot.yml"]
+permissions:
+  contents: read
+jobs:
+  select:
+    if: github.repository == '0xaditya-sys/cogbot-engine' && github.event.repository.visibility == 'public'
+    runs-on: ubuntu-latest
+    outputs:
+      indices: ${{ steps.choose.outputs.indices }}
+    steps:
+      - id: choose
+        env:
+          SIZE: ${{ inputs.cohort || '20' }}
+        run: |
+          python -c 'import json, os; print("indices="+json.dumps(list(range(int(os.environ["SIZE"])))))' >> "$GITHUB_OUTPUT"
+  evaluate:
+    needs: select
+    runs-on: ubuntu-latest
+    timeout-minutes: 125
+    strategy:
+      max-parallel: 8
+      fail-fast: false
+      matrix:
+        issue: ${{ fromJSON(needs.select.outputs.indices) }}
+    env:
+      HF_HUB_DISABLE_XET: '1'
+      WEIGHTS: gemma4:e4b
+      SIZE: ${{ inputs.cohort || '20' }}
+      INDEX: ${{ matrix.issue }}
+      EXTRA: ${{ inputs.include_extra_clients }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout: cogbot
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 4f286151ce8ede14d85c90a2cada6bfce23e00ad
+          path: baseline
+          persist-credentials: false
+          sparse-checkout: cogbot
+      - name: Set up the judge and local clients
+        run: |
+          python -m pip install swebench==4.1.0
+          docker build -t clients -f cogbot/bench/agents.Dockerfile cogbot/bench
+      - name: Pin a local model
+        run: |
+          docker run -d --name model -p 127.0.0.1:11434:11434 -e OLLAMA_CONTEXT_LENGTH=65536 -e OLLAMA_NO_CLOUD=1 ollama/ollama@sha256:f9a92abdf334d4b28a0f4549ba42b155382ed8cfb154e9a88411daa61fad8c60
+          docker exec model ollama pull "$WEIGHTS" >/dev/null 2>&1 || docker exec model ollama pull "$WEIGHTS" 2>&1 | tail -c 500
+          test "$(docker exec model ollama list | awk -v name="$WEIGHTS" '$1 == name {print $2}')" = dc35e8d9c606
+          printf 'FROM %s\nPARAMETER temperature 0\nPARAMETER seed 47\nPARAMETER num_ctx 65536\nPARAMETER num_predict 1536\n' "$WEIGHTS" | docker exec -i model sh -c 'cat >/tmp/Modelfile && ollama create cogbench -f /tmp/Modelfile'
+      - name: Validate reference then run matched trials
+        run: |
+          extra=()
+          if [[ "$EXTRA" == true ]]; then extra+=(--all-clients); fi
+          python -I cogbot/bench/pilot.py --index "$INDEX" --size "$SIZE" --baseline "$PWD/baseline" "${extra[@]}"
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: trials-${{ matrix.issue }}
+          path: reports/trials.jsonl
+          if-no-files-found: warn
+          retention-days: 14
+  summarize:
+    if: always() && needs.select.result == 'success'
+    needs: [select, evaluate]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout: cogbot
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: trials-*
+          path: results
+      - run: python -I cogbot/bench/pilot.py --summary results --size ${{ inputs.cohort || '20' }} | tee -a "$GITHUB_STEP_SUMMARY"
